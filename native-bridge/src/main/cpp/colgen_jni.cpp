@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -165,5 +166,23 @@ Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeInspectPayload(
         return nullptr;
     }
 }
+
+#ifdef COLGEN_JNI_HOST_TESTING
+// This symbol exists only in the host-JVM test build. It deliberately forces
+// the same C++ exception-to-Java translation used by the production JNI calls.
+JNIEXPORT void JNICALL
+Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeThrowForTest(
+    JNIEnv* env,
+    jobject /* thiz */
+) {
+    try {
+        throw std::runtime_error("controlled JNI exception translation test");
+    } catch (const std::exception& error) {
+        throwJavaException(env, "java/lang/IllegalStateException", error.what());
+    } catch (...) {
+        throwJavaException(env, "java/lang/IllegalStateException", "Unknown native test exception.");
+    }
+}
+#endif
 
 }  // extern "C"
