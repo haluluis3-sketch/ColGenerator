@@ -35,7 +35,7 @@ add_test(NAME ColgenBasicCollisionTests COMMAND colgen_basic_collision_tests)
 
 add_executable(colgen_structural_analysis_tests test_structural_analysis.cpp)
 target_link_libraries(colgen_structural_analysis_tests PRIVATE
-    colgen_contracts colgen_geom colgen_col colgen_spatial
+    colgen_contracts colgen_geom colgen_col colgen_spatial colgen_basic_col
 )
 
 if(MSVC)
