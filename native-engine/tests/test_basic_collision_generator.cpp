@@ -36,12 +36,23 @@ colgen::CanonicalGeometry make_open_plane() {
 
 colgen::CanonicalGeometry make_sphere() {
     colgen::CanonicalGeometry g{};
-    g.model_name = "octa_sphere";
+    g.model_name = "icosphere";
     g.geometry_kind = colgen::GeometryKind::StandardGeometry;
-    g.vertices = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    const double t = (1.0 + std::sqrt(5.0)) * 0.5;
+    g.vertices = {
+        {-1,t,0},{1,t,0},{-1,-t,0},{1,-t,0},
+        {0,-1,t},{0,1,t},{0,-1,-t},{0,1,-t},
+        {t,0,-1},{t,0,1},{-t,0,-1},{-t,0,1}
+    };
+    for (auto& v : g.vertices) {
+        const double n = std::sqrt(v.x*v.x + v.y*v.y + v.z*v.z);
+        v = {v.x/n, v.y/n, v.z/n};
+    }
     g.triangles = {
-        {4,0,2},{4,2,1},{4,1,3},{4,3,0},
-        {5,2,0},{5,1,2},{5,3,1},{5,0,3}
+        {0,11,5},{0,5,1},{0,1,7},{0,7,10},{0,10,11},
+        {1,5,9},{5,11,4},{11,10,2},{10,7,6},{7,1,8},
+        {3,9,4},{3,4,2},{3,2,6},{3,6,8},{3,8,9},
+        {4,9,5},{2,4,11},{6,2,10},{8,6,7},{9,8,1}
     };
     g.triangle_component_ids.assign(g.triangles.size(), 0u);
     return g;
@@ -66,6 +77,17 @@ void test_box_roundtrip() {
     const auto rb = colgen::col::read_col_buffer(
         out.serialized.bytes.data(), out.serialized.bytes.size());
     assert(rb.ok && rb.model.boxes.size() == 1u);
+}
+
+void test_sphere_primitive_roundtrip() {
+    const auto g = reconstruct(make_sphere());
+    const auto out = colgen::col_geom::generate_basic_collision(g);
+    assert(out.ok);
+    assert(out.generated_spheres == 1u);
+    assert(out.generated_boxes == 0u);
+    const auto rb = colgen::col::read_col_buffer(
+        out.serialized.bytes.data(), out.serialized.bytes.size());
+    assert(rb.ok && rb.model.spheres.size() == 1u);
 }
 
 void test_open_mesh_stays_faces() {
@@ -117,6 +139,7 @@ void test_rejects_quantization_overflow() {
 
 int main() {
     test_box_roundtrip();
+    test_sphere_primitive_roundtrip();
     test_open_mesh_stays_faces();
     test_protected_opening_forces_mesh();
     test_rejects_unsupported_and_empty();
