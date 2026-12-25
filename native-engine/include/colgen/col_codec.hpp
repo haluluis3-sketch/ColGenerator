@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 #include "colgen/status_and_error.hpp"
 #include "colgen/types.hpp"
