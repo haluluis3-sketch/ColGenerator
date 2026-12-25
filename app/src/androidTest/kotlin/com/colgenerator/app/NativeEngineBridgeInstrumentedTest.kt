@@ -62,16 +62,26 @@ class NativeEngineBridgeInstrumentedTest {
     }
 
     @Test
-    fun invalidJvmArgumentTypeIsRejectedBeforeNativeEntry() {
-        val nativeMethod = NativeEngineBridge::class.java.getDeclaredMethod(
+    fun nativeBoundaryHandlesNullAndRejectsInvalidJvmArgumentTypes() {
+        assertTrue(NativeEngineBridge.ensureLoaded().isSuccess)
+
+        val payloadMethod = NativeEngineBridge::class.java.getDeclaredMethod(
             "nativeInspectPayload",
             ByteArray::class.java
         )
-        nativeMethod.isAccessible = true
+        payloadMethod.isAccessible = true
+        assertNull("The JNI entry point must safely reject a null byte array.", payloadMethod.invoke(NativeEngineBridge, null))
+
+        val probeMethod = NativeEngineBridge::class.java.getDeclaredMethod(
+            "nativeProbeCanonicalContract",
+            String::class.java
+        )
+        probeMethod.isAccessible = true
+        assertEquals(false, probeMethod.invoke(NativeEngineBridge, null))
 
         var rejected = false
         try {
-            nativeMethod.invoke(NativeEngineBridge, "not-a-byte-array")
+            payloadMethod.invoke(NativeEngineBridge, "not-a-byte-array")
         } catch (_: IllegalArgumentException) {
             rejected = true
         }
