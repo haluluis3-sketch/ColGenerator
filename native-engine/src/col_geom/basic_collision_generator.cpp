@@ -491,7 +491,7 @@ BasicCollisionResult generate_basic_collision(
     if (protect_openings) {
         add_error(result.diagnostics, "WARN_COLGEN_OPENINGS_PRESERVED_AS_MESH",
             "Known protected openings forced conservative triangle-mesh output",
-            ErrorSeverity::Warning, "M06 should associate openings with components before primitive fitting");
+            ErrorSeverity::Warning, "M06 structural analysis now validates protected openings before COL serialization");
         if (result.diagnostics.status == ValidationStatus::Valid)
             result.diagnostics.status = ValidationStatus::ValidWithWarnings;
     }
