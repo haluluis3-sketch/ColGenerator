@@ -20,10 +20,13 @@ endif()
 add_library(colgen_geom STATIC src/geom/geometry_reconstruction.cpp)
 target_link_libraries(colgen_geom PUBLIC colgen_contracts)
 
+add_library(colgen_col STATIC src/serialize/col_codec.cpp)
+target_link_libraries(colgen_col PUBLIC colgen_contracts)
+
 set(COLGEN_JNI_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../native-bridge/src/main/cpp/colgen_jni.cpp")
 if(ANDROID AND EXISTS "${COLGEN_JNI_SRC}")
     add_library(colgen_jni SHARED "${COLGEN_JNI_SRC}")
-    target_link_libraries(colgen_jni PRIVATE colgen_contracts colgen_geom log)
+    target_link_libraries(colgen_jni PRIVATE colgen_contracts colgen_geom colgen_col log)
 endif()
 
 if(COLGEN_BUILD_TESTS)
