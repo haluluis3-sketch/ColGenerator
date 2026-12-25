@@ -46,6 +46,13 @@ bool valid_bounds(const ColModel& m) {
  return finite3(m.bounds_min)&&finite3(m.bounds_max)&&finite3(m.bounds_center)&&std::isfinite(m.bounds_radius)&&m.bounds_radius>=0 &&
  m.bounds_min.x<=m.bounds_max.x&&m.bounds_min.y<=m.bounds_max.y&&m.bounds_min.z<=m.bounds_max.z;
 }
+bool inside_bounds(const Vec3d& v,const ColModel& m) {
+ constexpr double eps=1e-4;
+ if(v.x<m.bounds_min.x-eps||v.y<m.bounds_min.y-eps||v.z<m.bounds_min.z-eps||
+    v.x>m.bounds_max.x+eps||v.y>m.bounds_max.y+eps||v.z>m.bounds_max.z+eps)return false;
+ const double x=v.x-m.bounds_center.x,y=v.y-m.bounds_center.y,z=v.z-m.bounds_center.z;
+ return x*x+y*y+z*z<=static_cast<double>(m.bounds_radius+eps)*(m.bounds_radius+eps);
+}
 bool valid_indices(const std::vector<Vec3d>& v,const std::vector<ColFace>& f) {
  if(v.size()>65535||f.size()>kMaxRecords)return false;
  for(const auto& x:v)if(!std::isfinite(x.x)||!std::isfinite(x.y)||!std::isfinite(x.z))return false;
@@ -88,7 +95,7 @@ ColWriteResult write_col_model(const ColModel& m,const ColWriteConfig& c) {
     !valid_indices(m.vertices,m.faces)||!valid_indices(m.shadow_vertices,m.shadow_faces)){
   error(r.diagnostics,"ERR_COL_MODEL_INVALID","Invalid bounds, non-finite coordinates, primitive limit, or face index.");return r;
  }
- for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
+ for(const auto& v:m.vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","A vertex lies outside the declared AABB or bounding sphere.");return r;}\n for(const auto& v:m.shadow_vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS","A shadow vertex lies outside the declared bounds.");return r;}\n for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
  for(const auto& b:m.boxes)if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z){error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;}
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
@@ -145,12 +152,19 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||vc>65535||sfc>kMaxRecords){error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;}
  std::size_t sp,bp,vp,fp,svp,sfp;
  if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||!section_ok(vo,vc,6,end,vp)||!section_ok(fo,fc,8,end,fp)||!section_ok(sfo,sfc,8,end,sfp)){error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;}
+ if((so&&so%4u)||(bo&&bo%4u)||(vo&&vo%4u)||(fo&&fo%4u)||(sfo&&sfo%4u)){error(r.diagnostics,"ERR_COL_ALIGNMENT","A section offset violates 4-byte record alignment.");return r;}
+ struct Range{std::size_t begin,end;};std::vector<Range> ranges;
+ auto add_range=[&](std::uint32_t count,std::size_t begin,std::size_t stride){if(count)ranges.push_back({begin,begin+static_cast<std::size_t>(count)*stride});};
+ add_range(sc,sp,20);add_range(bc,bp,28);add_range(vc,vp,6);add_range(fc,fp,8);add_range(sfc,sfp,8);
+ std::sort(ranges.begin(),ranges.end(),[](const Range& a,const Range& b){return a.begin<b.begin;});
+ for(std::size_t i=0;i<ranges.size();++i){if(ranges[i].begin<end_header||(i&&ranges[i-1].end>ranges[i].begin)){error(r.diagnostics,"ERR_COL_SECTION_OVERLAP","COL sections overlap or point into the header.");return r;}}
  if(v3&&sfc>0){if(!svo||svo<4||svo%2||!sfo||sfo<=svo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow vertex/face offsets are invalid.");return r;}svp=static_cast<std::size_t>(svo)+4u;if(sfp<svp||(sfp-svp)%4u>2u){error(r.diagnostics,"ERR_COL_SHADOW_EXTENT","Shadow vertex extent or alignment is invalid.");return r;}}
  else {if(svo||sfo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow offsets exist without shadow faces.");return r;}svp=0;sfp=0;}
  if(lo!=0){error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");return r;}
  for(std::uint32_t i=0;i<sc;++i){ColSphere s{};if(!getv3f(d,end,sp+i*20,s.center)||!getf(d,end,sp+i*20+12,s.radius)||s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;}r.model.spheres.push_back(s);}
  for(std::uint32_t i=0;i<bc;++i){ColBox x{};if(!getv3f(d,end,bp+i*28,x.min)||!getv3f(d,end,bp+i*28+12,x.max)||!getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||x.min.y>x.max.y||x.min.z>x.max.z){error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;}r.model.boxes.push_back(x);}
  for(std::uint32_t i=0;i<vc;++i){std::int16_t x,y,z;if(!get(d,end,vp+i*6,x)||!get(d,end,vp+i*6+2,y)||!get(d,end,vp+i*6+4,z)){error(r.diagnostics,"ERR_COL_VERTEX","Truncated vertex section.");return r;}r.model.vertices.push_back({decode(x),decode(y),decode(z)});}
+ for(const auto& v:r.model.vertices)if(!inside_bounds(v,r.model)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","Decoded vertex lies outside declared bounds.");return r;}
  if(!read_faces(d,end,fp,fc,r.model.vertices.size(),r.model.faces)){error(r.diagnostics,"ERR_COL_FACE","Invalid face section or out-of-range vertex index.");return r;}
  if(sfc){if(!svo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow face count has no shadow vertex section.");return r;}
  // Shadow vertex count is not independently represented by this provisional table; infer it from the shadow-face maximum index.
