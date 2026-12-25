@@ -102,7 +102,7 @@ void test_open_mesh_stays_faces() {
 void test_protected_opening_forces_mesh() {
     auto input = make_box();
     input.topology.protected_openings.push_back(
-        {"opening-001", {{0.5,0.5,0.0},{1.5,1.5,1.0},true}, 0.5, false,
+        {"opening-001", {{0.5,0.5,0.5},{1.5,1.5,1.5},true}, 0.5, false,
          colgen::ValidationStatus::Valid});
     const auto g = reconstruct(input);
     const auto out = colgen::col_geom::generate_basic_collision(g);
