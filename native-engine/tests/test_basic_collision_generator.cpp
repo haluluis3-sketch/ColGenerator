@@ -28,7 +28,7 @@ colgen::CanonicalGeometry make_open_plane() {
     colgen::CanonicalGeometry g{};
     g.model_name = "open_plane";
     g.geometry_kind = colgen::GeometryKind::StandardGeometry;
-    g.vertices = {{0,0,0},{2,0,0},{2,0,2},{0,0,2}};
+    g.vertices = {{0.003,0,0.007},{1.997,0,0.013},{1.991,0,1.997},{0.009,0,1.989}};
     g.triangles = {{0,1,2},{0,2,3}};
     g.triangle_component_ids = {0,0};
     return g;
