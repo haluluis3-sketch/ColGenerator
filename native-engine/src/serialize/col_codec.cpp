@@ -1,0 +1,162 @@
+#include "colgen/col_codec.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <type_traits>
+
+namespace colgen::col {
+namespace {
+constexpr std::size_t kName=20, kBase=32, kBounds=40, kTable=72;
+constexpr std::size_t kCol2TableBytes=36, kCol3TableBytes=48;
+constexpr std::size_t kMaxRecords=1000000;
+void error(DiagnosticLog& d,const char* id,const std::string& why,ErrorSeverity sev=ErrorSeverity::Error) {
+ d.errors.push_back({id,"08. COL Serialization Engine",why,sev,"Reject malformed data; correct source geometry or binary layout."});
+}
+template<class T> void put(std::vector<std::uint8_t>& b,T v) {
+ static_assert(std::is_integral_v<T>);
+ using U=std::make_unsigned_t<T>; U x=static_cast<U>(v);
+ for(std::size_t i=0;i<sizeof(T);++i) b.push_back(static_cast<std::uint8_t>((x>>(i*8))&0xffu));
+}
+void putf(std::vector<std::uint8_t>& b,float v) { std::uint32_t x; std::memcpy(&x,&v,4); put(b,x); }
+void patch32(std::vector<std::uint8_t>& b,std::size_t p,std::uint32_t v) { for(int i=0;i<4;++i)b[p+i]=static_cast<std::uint8_t>((v>>(i*8))&255u); }
+template<class T> bool get(const std::uint8_t* b,std::size_t n,std::size_t p,T& v) {
+ if(!b||p>n||n-p<sizeof(T))return false;
+ using U=std::make_unsigned_t<T>; U x=0;
+ for(std::size_t i=0;i<sizeof(T);++i)x|=static_cast<U>(b[p+i])<<(i*8);
+ v=static_cast<T>(x); return true;
+}
+bool getf(const std::uint8_t* b,std::size_t n,std::size_t p,float& v) {
+ std::uint32_t x=0;if(!get(b,n,p,x))return false;std::memcpy(&v,&x,4);return std::isfinite(v);
+}
+void putv3f(std::vector<std::uint8_t>& b,const Vec3f& v){putf(b,v.x);putf(b,v.y);putf(b,v.z);}
+bool getv3f(const std::uint8_t* b,std::size_t n,std::size_t p,Vec3f& v){return getf(b,n,p,v.x)&&getf(b,n,p+4,v.y)&&getf(b,n,p+8,v.z);}
+void putsurf(std::vector<std::uint8_t>& b,const ColSurface& s){b.push_back(s.material);b.push_back(s.flag);b.push_back(s.brightness);b.push_back(s.light);}
+bool getsurf(const std::uint8_t* b,std::size_t n,std::size_t p,ColSurface& s){if(!b||p>n||n-p<4)return false;s={b[p],b[p+1],b[p+2],b[p+3]};return true;}
+bool finite3(const Vec3f& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+bool encode(double v,std::int16_t& q) {
+ if(!std::isfinite(v)||v<COL_VERTEX_QUANT_MIN||v>COL_VERTEX_QUANT_MAX)return false;
+ const double r=std::round(v*COL_VERTEX_QUANT_SCALE);
+ if(r<-32768.0||r>32767.0)return false;q=static_cast<std::int16_t>(r);return true;
+}
+double decode(std::int16_t q){return static_cast<double>(q)/COL_VERTEX_QUANT_SCALE;}
+bool valid_bounds(const ColModel& m) {
+ return finite3(m.bounds_min)&&finite3(m.bounds_max)&&finite3(m.bounds_center)&&std::isfinite(m.bounds_radius)&&m.bounds_radius>=0 &&
+ m.bounds_min.x<=m.bounds_max.x&&m.bounds_min.y<=m.bounds_max.y&&m.bounds_min.z<=m.bounds_max.z;
+}
+bool valid_indices(const std::vector<Vec3d>& v,const std::vector<ColFace>& f) {
+ if(v.size()>65535||f.size()>kMaxRecords)return false;
+ for(const auto& x:v)if(!std::isfinite(x.x)||!std::isfinite(x.y)||!std::isfinite(x.z))return false;
+ for(const auto& x:f)if(x.a>=v.size()||x.b>=v.size()||x.c>=v.size())return false;
+ return true;
+}
+std::uint32_t rel(std::size_t p){return static_cast<std::uint32_t>(p-4);}
+bool section_ok(std::uint32_t off,std::uint32_t count,std::size_t stride,std::size_t end,std::size_t& abs) {
+ if(count==0){abs=0;return off==0;}
+ if(off<4||off%2!=0)return false;
+ const std::uint64_t a=static_cast<std::uint64_t>(off)+4u, bytes=static_cast<std::uint64_t>(count)*stride;
+ if(a>end||bytes>end-a)return false;abs=static_cast<std::size_t>(a);return true;
+}
+void put_faces(std::vector<std::uint8_t>& b,const std::vector<ColFace>& fs) {
+ for(const auto& f:fs){put(b,f.a);put(b,f.b);put(b,f.c);b.push_back(f.surface.material);b.push_back(f.surface.light);}
+}
+bool read_faces(const std::uint8_t* d,std::size_t n,std::size_t p,std::uint32_t count,std::size_t nv,std::vector<ColFace>& out) {
+ if(count>kMaxRecords||p>n||static_cast<std::uint64_t>(count)*8u>n-p)return false;
+ out.reserve(count);
+ for(std::uint32_t i=0;i<count;++i,p+=8){ColFace f{};if(!get(d,n,p,f.a)||!get(d,n,p+2,f.b)||!get(d,n,p+4,f.c))return false;
+ f.surface.material=d[p+6];f.surface.light=d[p+7];if(f.a>=nv||f.b>=nv||f.c>=nv)return false;out.push_back(f);}
+ return true;
+}
+} // namespace
+
+QuantizationReport evaluate_vertex_quantization(const std::vector<Vec3d>& vs,double allowed) {
+ QuantizationReport r{};r.within_range=true;r.allowed_error_eq=(std::isfinite(allowed)&&allowed>=0)?allowed:0.02;
+ for(const auto& v:vs){std::int16_t x,y,z;if(!encode(v.x,x)||!encode(v.y,y)||!encode(v.z,z)){r.within_range=false;++r.overflow_vertex_count;continue;}
+ const double dx=v.x-decode(x),dy=v.y-decode(y),dz=v.z-decode(z);r.max_error_eq=std::max(r.max_error_eq,std::sqrt(dx*dx+dy*dy+dz*dz));}
+ r.within_tolerance=r.within_range&&r.max_error_eq<=r.allowed_error_eq;return r;
+}
+
+ColWriteResult write_col_model(const ColModel& m,const ColWriteConfig& c) {
+ ColWriteResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;r.diagnostics.status=ValidationStatus::Invalid;
+ const bool c4=c.target_format==ColTargetFormat::Col4Experimental;
+ if(c4&&!c.allow_experimental_col4){error(r.diagnostics,"ERR_COL4_DISABLED","COL4 requires explicit experimental opt-in");r.diagnostics.status=ValidationStatus::Unsupported;return r;}
+ if(c.target_format!=ColTargetFormat::Col2&&c.target_format!=ColTargetFormat::Col3&&!c4){error(r.diagnostics,"ERR_COL_FORMAT","Unsupported target format");return r;}
+ if(!valid_bounds(m)||m.spheres.size()>kMaxRecords||m.boxes.size()>kMaxRecords||
+    !valid_indices(m.vertices,m.faces)||!valid_indices(m.shadow_vertices,m.shadow_faces)){
+  error(r.diagnostics,"ERR_COL_MODEL_INVALID","Invalid bounds, non-finite coordinates, primitive limit, or face index.");return r;
+ }
+ for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
+ for(const auto& b:m.boxes)if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z){error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;}
+ r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
+ if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
+ if(c.target_format==ColTargetFormat::Col2&&(!m.shadow_vertices.empty()||!m.shadow_faces.empty())){error(r.diagnostics,"ERR_COL2_SHADOW","COL2 does not accept shadow mesh records.");return r;}
+ if(!m.shadow_faces.empty()&&m.shadow_vertices.empty()){error(r.diagnostics,"ERR_COL_SHADOW_EMPTY","Shadow faces require shadow vertices.");return r;}
+ if(!m.shadow_vertices.empty()){
+  const auto q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
+  if(!q.within_range||!q.within_tolerance){error(r.diagnostics,"ERR_COL_SHADOW_QUANT","Shadow vertex quantization failed.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
+ }
+ const bool v3=c.target_format!=ColTargetFormat::Col2;
+ const std::size_t table_bytes=v3?kCol3TableBytes:kCol2TableBytes, table=m.model_name.size();
+ (void)table;
+ std::vector<std::uint8_t> b;b.reserve(120+m.spheres.size()*20+m.boxes.size()*28+m.vertices.size()*6+m.faces.size()*8);
+ const char* magic=c.target_format==ColTargetFormat::Col2?"COL2":(c4?"COL4":"COL3");
+ b.insert(b.end(),magic,magic+4);put<std::uint32_t>(b,0);
+ char name[kName]{};const auto len=std::min(m.model_name.size(),kName-1);std::memcpy(name,m.model_name.data(),len);b.insert(b.end(),name,name+kName);
+ put(b,m.model_id);put<std::uint16_t>(b,0);
+ putv3f(b,m.bounds_min);putv3f(b,m.bounds_max);putv3f(b,m.bounds_center);putf(b,m.bounds_radius);
+ const std::size_t t=b.size();b.resize(t+table_bytes,0);
+ const auto so=m.spheres.empty()?0u:rel(b.size());
+ for(const auto& s:m.spheres){putv3f(b,s.center);putf(b,s.radius);putsurf(b,s.surface);}
+ const auto bo=m.boxes.empty()?0u:rel(b.size());
+ for(const auto& x:m.boxes){putv3f(b,x.min);putv3f(b,x.max);putsurf(b,x.surface);}
+ const auto vo=m.vertices.empty()?0u:rel(b.size());
+ for(const auto& v:m.vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y);encode(v.z,z);put(b,x);put(b,y);put(b,z);}
+ while(b.size()%4)b.push_back(0);
+ const auto fo=m.faces.empty()?0u:rel(b.size());put_faces(b,m.faces);
+ std::uint32_t svo=0,sfo=0;
+ if(v3&&!m.shadow_vertices.empty()){svo=rel(b.size());for(const auto& v:m.shadow_vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y,z);encode(v.z,z);put(b,x);put(b,y);put(b,z);}while(b.size()%4)b.push_back(0);sfo=m.shadow_faces.empty()?0u:rel(b.size());put_faces(b,m.shadow_faces);}
+ if(b.size()>std::numeric_limits<std::uint32_t>::max()+std::size_t(8)){error(r.diagnostics,"ERR_COL_SIZE_LIMIT","COL buffer exceeds 32-bit size field.");return r;}
+ patch32(b,4,static_cast<std::uint32_t>(b.size()-8));
+ patch32(b,t,static_cast<std::uint32_t>(m.spheres.size()));patch32(b,t+4,static_cast<std::uint32_t>(m.boxes.size()));
+ patch32(b,t+8,static_cast<std::uint32_t>(m.faces.size()));patch32(b,t+12,static_cast<std::uint32_t>(m.vertices.size()));
+ patch32(b,t+16,so);patch32(b,t+20,bo);patch32(b,t+24,0);patch32(b,t+28,vo);patch32(b,t+32,fo);
+ if(v3){patch32(b,t+36,static_cast<std::uint32_t>(m.shadow_faces.size()));patch32(b,t+40,svo);patch32(b,t+44,sfo);}
+ if(c.run_readback_validation){auto rb=read_col_buffer(b.data(),b.size());if(!rb.ok||rb.model.spheres.size()!=m.spheres.size()||rb.model.boxes.size()!=m.boxes.size()||rb.model.vertices.size()!=m.vertices.size()||rb.model.faces.size()!=m.faces.size()||rb.model.shadow_vertices.size()!=m.shadow_vertices.size()||rb.model.shadow_faces.size()!=m.shadow_faces.size()){
+ error(r.diagnostics,"ERR_COL_READBACK","Serialized buffer failed deterministic read-back validation.",ErrorSeverity::Critical);return r;}}
+ r.ok=true;r.bytes=std::move(b);r.diagnostics.status=c4?ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
+ if(c4)error(r.diagnostics,"WARN_COL4_EXPERIMENTAL","COL4 is experimental and has not been verified against the target runtime.",ErrorSeverity::Warning);
+ return r;
+}
+
+ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
+ ColReadResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;r.diagnostics.status=ValidationStatus::Invalid;
+ if(!d||n<kBase+kBounds+kCol2TableBytes){error(r.diagnostics,"ERR_COL_HEADER","Null or truncated COL header.");return r;}
+ ColTargetFormat fmt;if(!std::memcmp(d,"COL2",4))fmt=ColTargetFormat::Col2;else if(!std::memcmp(d,"COL3",4))fmt=ColTargetFormat::Col3;else if(!std::memcmp(d,"COL4",4))fmt=ColTargetFormat::Col4Experimental;else{error(r.diagnostics,"ERR_COL_MAGIC","Invalid COL magic.");return r;}
+ const bool v3=fmt!=ColTargetFormat::Col2;const std::size_t tb=v3?kCol3TableBytes:kCol2TableBytes,end_header=kTable+tb;
+ std::uint32_t fs=0;if(!get(d,n,4,fs)||static_cast<std::uint64_t>(fs)+8u>n||static_cast<std::uint64_t>(fs)+8u<end_header){error(r.diagnostics,"ERR_COL_SIZE","Invalid COL declared file size.");return r;}
+ const std::size_t end=static_cast<std::size_t>(fs)+8u;
+ char name[kName+1]{};std::memcpy(name,d+8,kName);r.model.model_name=name;r.model.format=fmt;
+ if(!get(d,n,28,r.model.model_id)||!getv3f(d,n,32,r.model.bounds_min)||!getv3f(d,n,44,r.model.bounds_max)||!getv3f(d,n,56,r.model.bounds_center)||!getf(d,n,68,r.model.bounds_radius)||!valid_bounds(r.model)){error(r.diagnostics,"ERR_COL_BOUNDS","Invalid or non-finite bounding volume.");return r;}
+ std::uint32_t sc,bc,fc,vc,so,bo,lo,vo,fo,sfc=0,svo=0,sfo=0;
+ if(!get(d,n,72,sc)||!get(d,n,76,bc)||!get(d,n,80,fc)||!get(d,n,84,vc)||!get(d,n,88,so)||!get(d,n,92,bo)||!get(d,n,96,lo)||!get(d,n,100,vo)||!get(d,n,104,fo)||(v3&&(!get(d,n,108,sfc)||!get(d,n,112,svo)||!get(d,n,116,sfo)))){error(r.diagnostics,"ERR_COL_TABLE","Truncated section table.");return r;}
+ if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||vc>65535||sfc>kMaxRecords){error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;}
+ std::size_t sp,bp,vp,fp,svp,sfp;
+ if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||!section_ok(vo,vc,6,end,vp)||!section_ok(fo,fc,8,end,fp)||!section_ok(svo,v3?sfc?1u:0u:0u,6,end,svp)||!section_ok(sfo,sfc,8,end,sfp)){error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;}
+ if(lo!=0){error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");return r;}
+ for(std::uint32_t i=0;i<sc;++i){ColSphere s{};if(!getv3f(d,end,sp+i*20,s.center)||!getf(d,end,sp+i*20+12,s.radius)||s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;}r.model.spheres.push_back(s);}
+ for(std::uint32_t i=0;i<bc;++i){ColBox x{};if(!getv3f(d,end,bp+i*28,x.min)||!getv3f(d,end,bp+i*28+12,x.max)||!getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||x.min.y>x.max.y||x.min.z>x.max.z){error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;}r.model.boxes.push_back(x);}
+ for(std::uint32_t i=0;i<vc;++i){std::int16_t x,y,z;if(!get(d,end,vp+i*6,x)||!get(d,end,vp+i*6+2,y)||!get(d,end,vp+i*6+4,z)){error(r.diagnostics,"ERR_COL_VERTEX","Truncated vertex section.");return r;}r.model.vertices.push_back({decode(x),decode(y),decode(z)});}
+ if(!read_faces(d,end,fp,fc,r.model.vertices.size(),r.model.faces)){error(r.diagnostics,"ERR_COL_FACE","Invalid face section or out-of-range vertex index.");return r;}
+ if(sfc){if(!svo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow face count has no shadow vertex section.");return r;}
+ // Shadow vertex count is not independently represented by this provisional table; infer it from the shadow-face maximum index.
+ std::uint16_t maxidx=0;for(std::uint32_t i=0;i<sfc;++i){std::uint16_t a,b,c;if(!get(d,end,sfp+i*8,a)||!get(d,end,sfp+i*8+2,b)||!get(d,end,sfp+i*8+4,c)){error(r.diagnostics,"ERR_COL_SHADOW_FACE","Truncated shadow face section.");return r;}maxidx=std::max(maxidx,std::max(a,std::max(b,c)));}
+ const std::size_t available=(sfp-svp)/6u;const std::size_t count=std::min<std::size_t>(available,static_cast<std::size_t>(maxidx)+1u);
+ for(std::size_t i=0;i<count;++i){std::int16_t x,y,z;if(!get(d,end,svp+i*6,x)||!get(d,end,svp+i*6+2,y)||!get(d,end,svp+i*6+4,z)){error(r.diagnostics,"ERR_COL_SHADOW_VERTEX","Truncated shadow vertex section.");return r;}r.model.shadow_vertices.push_back({decode(x),decode(y),decode(z)});}
+ if(!read_faces(d,end,sfp,sfc,r.model.shadow_vertices.size(),r.model.shadow_faces)){error(r.diagnostics,"ERR_COL_SHADOW_FACE","Invalid shadow face indices.");return r.model.shadow_faces.clear(),r;}
+ }
+ r.ok=true;r.diagnostics.status=fmt==ColTargetFormat::Col4Experimental?ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
+ if(fmt==ColTargetFormat::Col4Experimental)error(r.diagnostics,"WARN_COL4_EXPERIMENTAL","COL4 reader uses provisional COL3-compatible section layout; runtime compatibility is unverified.",ErrorSeverity::Warning);
+ return r;
+}
+} // namespace colgen::col
