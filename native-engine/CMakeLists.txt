@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(colgenerator_native_engine VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(COLGEN_BUILD_TESTS "Build native C++ unit tests" OFF)
+
+add_library(colgen_contracts INTERFACE)
+target_include_directories(colgen_contracts INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_compile_features(colgen_contracts INTERFACE cxx_std_20)
+
+if(MSVC)
+    target_compile_options(colgen_contracts INTERFACE /W4 /permissive-)
+else()
+    target_compile_options(colgen_contracts INTERFACE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -fvisibility=hidden
+    )
+endif()
+
+# JNI is part of the Android target only. Host CMake builds run contract tests
+# without requiring a JDK-specific jni.h include path.
+set(COLGEN_JNI_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../native-bridge/src/main/cpp/colgen_jni.cpp")
+if(ANDROID AND EXISTS "${COLGEN_JNI_SRC}")
+    add_library(colgen_jni SHARED "${COLGEN_JNI_SRC}")
+    target_link_libraries(colgen_jni PRIVATE colgen_contracts log)
+endif()
+
+if(COLGEN_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+    enable_testing()
+    add_subdirectory(tests)
+endif()
