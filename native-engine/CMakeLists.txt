@@ -8,31 +8,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(COLGEN_BUILD_TESTS "Build native C++ unit tests" OFF)
 
 add_library(colgen_contracts INTERFACE)
-target_include_directories(colgen_contracts INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
+target_include_directories(colgen_contracts INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(colgen_contracts INTERFACE cxx_std_20)
 
 if(MSVC)
     target_compile_options(colgen_contracts INTERFACE /W4 /permissive-)
 else()
-    target_compile_options(colgen_contracts INTERFACE
-        -Wall
-        -Wextra
-        -Wpedantic
-        -fvisibility=hidden
-    )
+    target_compile_options(colgen_contracts INTERFACE -Wall -Wextra -Wpedantic -fvisibility=hidden)
 endif()
 
-# JNI is part of the Android target only. Host CMake builds run contract tests
-# without requiring a JDK-specific jni.h include path.
+add_library(colgen_geom STATIC src/geom/geometry_reconstruction.cpp)
+target_link_libraries(colgen_geom PUBLIC colgen_contracts)
+
 set(COLGEN_JNI_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../native-bridge/src/main/cpp/colgen_jni.cpp")
 if(ANDROID AND EXISTS "${COLGEN_JNI_SRC}")
     add_library(colgen_jni SHARED "${COLGEN_JNI_SRC}")
-    target_link_libraries(colgen_jni PRIVATE colgen_contracts log)
+    target_link_libraries(colgen_jni PRIVATE colgen_contracts colgen_geom log)
 endif()
 
-if(COLGEN_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+if(COLGEN_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
