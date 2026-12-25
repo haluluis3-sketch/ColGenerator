@@ -148,6 +148,50 @@ ShapeMetrics measure_component(const CanonicalGeometry& g,
     return m;
 }
 
+bool readback_matches(const col::ColModel& source, const col::ColModel& decoded,
+                      double allowed_error) {
+    if (source.model_id != decoded.model_id || source.format != decoded.format ||
+        source.spheres.size() != decoded.spheres.size() ||
+        source.boxes.size() != decoded.boxes.size() ||
+        source.vertices.size() != decoded.vertices.size() ||
+        source.faces.size() != decoded.faces.size()) return false;
+
+    for (std::size_t i = 0; i < source.vertices.size(); ++i) {
+        const auto& a = source.vertices[i];
+        const auto& b = decoded.vertices[i];
+        const double dx = a.x-b.x, dy = a.y-b.y, dz = a.z-b.z;
+        if (std::sqrt(dx*dx + dy*dy + dz*dz) > allowed_error + 1e-12) return false;
+    }
+    for (std::size_t i = 0; i < source.faces.size(); ++i) {
+        const auto& a = source.faces[i];
+        const auto& b = decoded.faces[i];
+        if (a.a != b.a || a.b != b.b || a.c != b.c ||
+            a.surface.material != b.surface.material ||
+            a.surface.light != b.surface.light) return false;
+    }
+    for (std::size_t i = 0; i < source.spheres.size(); ++i) {
+        const auto& a = source.spheres[i];
+        const auto& b = decoded.spheres[i];
+        if (a.center.x != b.center.x || a.center.y != b.center.y ||
+            a.center.z != b.center.z || a.radius != b.radius ||
+            a.surface.material != b.surface.material ||
+            a.surface.flag != b.surface.flag ||
+            a.surface.brightness != b.surface.brightness ||
+            a.surface.light != b.surface.light) return false;
+    }
+    for (std::size_t i = 0; i < source.boxes.size(); ++i) {
+        const auto& a = source.boxes[i];
+        const auto& b = decoded.boxes[i];
+        if (a.min.x != b.min.x || a.min.y != b.min.y || a.min.z != b.min.z ||
+            a.max.x != b.max.x || a.max.y != b.max.y || a.max.z != b.max.z ||
+            a.surface.material != b.surface.material ||
+            a.surface.flag != b.surface.flag ||
+            a.surface.brightness != b.surface.brightness ||
+            a.surface.light != b.surface.light) return false;
+    }
+    return true;
+}
+
 void append_mesh_faces(const CanonicalGeometry& g, const ComponentBucket& component,
                        std::vector<std::uint32_t>& remap, col::ColModel& model,
                        const BasicCollisionConfig& config,
@@ -386,10 +430,8 @@ BasicCollisionResult generate_basic_collision(
 
     const auto readback = col::read_col_buffer(
         result.serialized.bytes.data(), result.serialized.bytes.size());
-    if (!readback.ok || readback.model.spheres.size() != model.spheres.size() ||
-        readback.model.boxes.size() != model.boxes.size() ||
-        readback.model.vertices.size() != model.vertices.size() ||
-        readback.model.faces.size() != model.faces.size()) {
+    if (!readback.ok ||
+        !readback_matches(model, readback.model, config.max_quantization_error_eq)) {
         add_error(result.diagnostics, "ERR_COLGEN_READBACK_MISMATCH",
             "COL read-back did not reproduce the generated primitive record counts",
             ErrorSeverity::Critical, "Inspect COL codec layout and generated section counts");
@@ -403,6 +445,12 @@ BasicCollisionResult generate_basic_collision(
     result.diagnostics.status = result.serialized.diagnostics.status;
     result.diagnostics.errors.insert(result.diagnostics.errors.end(),
         result.serialized.diagnostics.errors.begin(), result.serialized.diagnostics.errors.end());
+    const has_warning = std::any_of(result.diagnostics.errors.begin(),
+        result.diagnostics.errors.end(), [](const EngineError& error) {
+            return error.severity == ErrorSeverity::Warning;
+        });
+    if (has_warning && result.diagnostics.status == ValidationStatus::Valid)
+        result.diagnostics.status = ValidationStatus::ValidWithWarnings;
     if (protect_openings) {
         add_error(result.diagnostics, "WARN_COLGEN_OPENINGS_PRESERVED_AS_MESH",
             "Known protected openings forced conservative triangle-mesh output",
