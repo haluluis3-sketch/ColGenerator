@@ -23,6 +23,9 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
