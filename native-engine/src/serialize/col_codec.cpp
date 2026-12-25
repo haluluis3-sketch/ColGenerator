@@ -180,13 +180,32 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  std::size_t sp=0,bp=0,vp=0,fp=0,svp=0,sfp=0;
  if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||!section_ok(vo,vc,6,end,vp)||!section_ok(fo,fc,8,end,fp)||!section_ok(sfo,sfc,8,end,sfp)){error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;}
  if((so&&so%4u)||(bo&&bo%4u)||(vo&&vo%4u)||(fo&&fo%4u)||(sfo&&sfo%4u)){error(r.diagnostics,"ERR_COL_ALIGNMENT","A section offset violates 4-byte record alignment.");return r;}
+ if(v3&&sfc>0){
+  if(!svo||svo<4||svo%4u!=0u||!sfo||sfo<=svo){
+   error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow vertex/face offsets are invalid.");return r;
+  }
+  svp=static_cast<std::size_t>(svo)+4u;
+  if(sfp<svp||(sfp-svp)%4u!=0u){
+   error(r.diagnostics,"ERR_COL_SHADOW_EXTENT","Shadow vertex extent or alignment is invalid.");return r;
+  }
+  const std::size_t shadow_bytes=sfp-svp;
+  const std::size_t shadow_vertex_count=shadow_bytes/6u;
+  if(shadow_vertex_count>65535u||shadow_bytes-shadow_vertex_count*6u>3u){
+   error(r.diagnostics,"ERR_COL_SHADOW_VERTEX_COUNT","Shadow vertex section length is inconsistent with 4-byte padding.");return r;
+  }
+ } else {
+  if(svo||sfo){
+   error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow offsets exist without shadow faces.");return r;
+  }
+  svp=0;
+ }
  struct Range{std::size_t begin,end;};std::vector<Range> ranges;
  auto add_range=[&](std::uint32_t count,std::size_t begin,std::size_t stride){if(count)ranges.push_back({begin,begin+static_cast<std::size_t>(count)*stride});};
- add_range(sc,sp,20);add_range(bc,bp,28);add_range(vc,vp,6);add_range(fc,fp,8);if(sfc)add_range(static_cast<std::uint32_t>((sfp-svp)/6u),svp,6);add_range(sfc,sfp,8);
+ add_range(sc,sp,20);add_range(bc,bp,28);add_range(vc,vp,6);add_range(fc,fp,8);
+ if(sfc)add_range(static_cast<std::uint32_t>((sfp-svp)/6u),svp,6);
+ add_range(sfc,sfp,8);
  std::sort(ranges.begin(),ranges.end(),[](const Range& a,const Range& b){return a.begin<b.begin;});
  for(std::size_t i=0;i<ranges.size();++i){if(ranges[i].begin<end_header||(i&&ranges[i-1].end>ranges[i].begin)){error(r.diagnostics,"ERR_COL_SECTION_OVERLAP","COL sections overlap or point into the header.");return r;}}
- if(v3&&sfc>0){if(!svo||svo<4||svo%2||!sfo||sfo<=svo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow vertex/face offsets are invalid.");return r;}svp=static_cast<std::size_t>(svo)+4u;if(sfp<svp||(sfp-svp)%4u!=0u){error(r.diagnostics,"ERR_COL_SHADOW_EXTENT","Shadow vertex extent or alignment is invalid.");return r;}}
- else {if(svo||sfo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow offsets exist without shadow faces.");return r;}svp=0;sfp=0;}
  if(lo!=0){error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");return r;}
  for(std::uint32_t i=0;i<sc;++i){ColSphere s{};if(!getv3f(d,end,sp+i*20,s.center)||!getf(d,end,sp+i*20+12,s.radius)||s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;}r.model.spheres.push_back(s);}
  for(std::uint32_t i=0;i<bc;++i){ColBox x{};if(!getv3f(d,end,bp+i*28,x.min)||!getv3f(d,end,bp+i*28+12,x.max)||!getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||x.min.y>x.max.y||x.min.z>x.max.z){error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;}r.model.boxes.push_back(x);}
