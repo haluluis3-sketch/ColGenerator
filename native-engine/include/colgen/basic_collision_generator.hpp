@@ -6,6 +6,7 @@
 
 #include "colgen/canonical_geometry.hpp"
 #include "colgen/col_codec.hpp"
+#include "colgen/structural_analysis.hpp"
 #include "colgen/status_and_error.hpp"
 #include "colgen/types.hpp"
 
@@ -28,6 +29,8 @@ struct BasicCollisionResult {
     bool ok = false;
     col::ColModel col_model{};
     col::ColWriteResult serialized{};
+    spatial::StructuralAnalysisResult structural_analysis{};
+    spatial::NegativeSpaceValidationResult structural_validation{};
     DiagnosticLog diagnostics{};
     std::uint32_t generated_spheres = 0;
     std::uint32_t generated_boxes = 0;
