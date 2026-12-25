@@ -252,21 +252,17 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
             else if (use.count==1) { use.second_triangle=static_cast<std::uint32_t>(ti); use.second_from=from[e]; use.second_to=to[e]; }
             ++use.count;
         }
-        if (input.normals.size()==input.vertices.size()) {
-            const Vec3d avg=normalized({
-                input.normals[t.source<input.triangles.size()?input.triangles[t.source].i0:0].x,
-                input.normals[t.source<input.triangles.size()?input.triangles[t.source].i0:0].y,
-                input.normals[t.source<input.triangles.size()?input.triangles[t.source].i0:0].z
-            });
+        if (has_vertex_normals) {
             const auto& raw=input.triangles[t.source];
-            const Vec3d n1=input.normals[raw.i1], n2=input.normals[raw.i2];
-            const Vec3d avg3=normalized({avg.x+normalized(n1).x+normalized(n2).x,
-                                         avg.y+normalized(n1).y+normalized(n2).y,
-                                         avg.z+normalized(n1).z+normalized(n2).z});
-            const double nd=dot(avg3,t.normal);
-            if (length(avg3)>0.5 && nd < -0.5) {
+            const Vec3d n0=normalized(input.normals[raw.i0]);
+            const Vec3d n1=normalized(input.normals[raw.i1]);
+            const Vec3d n2=normalized(input.normals[raw.i2]);
+            const Vec3d avg=normalized({n0.x+n1.x+n2.x,n0.y+n1.y+n2.y,n0.z+n1.z+n2.z});
+            const double nd=dot(avg,t.normal);
+            if (length(avg)>0.5 && nd < -0.5) {
                 ++r.inverted_normal_triangle_count;
-                r.orientation_issues.push_back({static_cast<std::uint32_t>(ti),0,0,nd,"Face normal opposes supplied vertex normals"});
+                r.orientation_issues.push_back({static_cast<std::uint32_t>(ti),0,0,nd,
+                    "Face normal opposes supplied vertex normals"});
             }
         }
     }
@@ -295,7 +291,7 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     r.geometry.triangles=std::move(triangles);
     r.geometry.triangle_material_indices=std::move(materials);
     r.geometry.triangle_component_ids=std::move(components);
-    if (has_vertex_normals) r.geometry.normals=std::move(clean_normals);
+    if (has_vertex_normals) r.geometry.normals=std::move(clean_normals); else r.geometry.normals.clear();
     r.geometry.bounds_aabb=bounds;
     if (bounds.valid) {
         const Vec3d center{(bounds.min.x+bounds.max.x)*0.5,(bounds.min.y+bounds.max.y)*0.5,(bounds.min.z+bounds.max.z)*0.5};
