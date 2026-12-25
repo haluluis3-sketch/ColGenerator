@@ -82,9 +82,10 @@ std::uint64_t fnv_byte(std::uint64_t h, std::uint8_t b) {
 }
 template<class UInt>
 std::uint64_t hash_unsigned(std::uint64_t h, UInt value) {
+    std::uint64_t bits = static_cast<std::uint64_t>(value);
     for (std::size_t i=0;i<sizeof(UInt);++i) {
-        h=fnv_byte(h,static_cast<std::uint8_t>(value & static_cast<UInt>(0xff)));
-        value >>= 8;
+        h=fnv_byte(h,static_cast<std::uint8_t>(bits & 0xffu));
+        bits >>= 8u;
     }
     return h;
 }
