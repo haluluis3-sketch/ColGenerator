@@ -19,9 +19,9 @@ The `foundation/bootstrap` branch contains the native geometry pipeline through 
 
 The `m1/jni-arm64-verification` branch adds a JNI payload-inspection contract. Kotlin sends a byte array to C++, C++ returns the byte count, FNV-1a 32-bit checksum, and unsigned boundary bytes, and Kotlin independently recomputes and validates every returned field before exposing a successful result.
 
-The Android instrumentation suite covers contract-version lookup, canonical-contract probing, empty and null inputs, unsigned byte values, a 256 KiB payload, JVM rejection of a mismatched JNI argument type, concurrent calls, Activity background/foreground transitions, and Activity recreation.
+The Android instrumentation suite covers contract-version lookup, canonical-contract probing, empty and null inputs at both the Kotlin wrapper and JNI boundary, unsigned byte values, a 256 KiB payload, JVM rejection of a mismatched JNI argument type, concurrent calls, Activity background/foreground transitions, and Activity recreation.
 
-CI now builds and inspects the `arm64-v8a` shared library and runs the instrumentation suite on an ARM64 Android emulator. This verifies the ARM64 emulator execution path; it is not a substitute for a physical-device run on the intended Android handset, nor does it establish GTA San Andreas runtime compatibility. Keep `ENGINE_VERIFIED` withheld until physical-device and target-runtime evidence is recorded.
+CI now performs three complementary checks: it builds and inspects the Android `arm64-v8a` shared library as an AArch64 ELF; runs the Android instrumentation suite on an Android x86_64 emulator; and compiles/runs the same JNI C++ entry points on a Linux AArch64 JVM. The Android emulator checks the Android lifecycle and app integration, while the ARM64 JVM run checks 64-bit AArch64 JNI symbol and data-transfer behavior. Neither proves Android's ARM64 Bionic loader behavior on a physical handset. Keep `ENGINE_VERIFIED` withheld until the app is tested on the intended physical Android device and target GTA runtime evidence is recorded.
 
 Run Android instrumentation tests on a connected device or emulator with:
 
