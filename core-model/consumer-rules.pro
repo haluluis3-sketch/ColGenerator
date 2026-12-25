@@ -1,0 +1,1 @@
+# Consumer rules are intentionally empty until reflection or JNI keep rules are required.
