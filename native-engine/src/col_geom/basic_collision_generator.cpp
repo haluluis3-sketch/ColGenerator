@@ -398,8 +398,19 @@ BasicCollisionResult generate_basic_collision(
     }
 
     if (overall.valid) {
-        model.bounds_min = {static_cast<float>(overall.min.x), static_cast<float>(overall.min.y), static_cast<float>(overall.min.z)};
-        model.bounds_max = {static_cast<float>(overall.max.x), static_cast<float>(overall.max.y), static_cast<float>(overall.max.z)};
+        // Decoded COL vertices can move by half a quantization step per axis.
+        // Expand both the AABB and sphere so read-back containment remains valid.
+        const double guard = 0.5 / col::COL_VERTEX_QUANT_SCALE + 1e-4;
+        model.bounds_min = {
+            static_cast<float>(overall.min.x - guard),
+            static_cast<float>(overall.min.y - guard),
+            static_cast<float>(overall.min.z - guard)
+        };
+        model.bounds_max = {
+            static_cast<float>(overall.max.x + guard),
+            static_cast<float>(overall.max.y + guard),
+            static_cast<float>(overall.max.z + guard)
+        };
         const Vec3d center{
             (overall.min.x + overall.max.x) * 0.5,
             (overall.min.y + overall.max.y) * 0.5,
@@ -407,11 +418,11 @@ BasicCollisionResult generate_basic_collision(
         };
         model.bounds_center = {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)};
         const Vec3d half{
-            (overall.max.x - overall.min.x) * 0.5,
-            (overall.max.y - overall.min.y) * 0.5,
-            (overall.max.z - overall.min.z) * 0.5
+            (overall.max.x - overall.min.x) * 0.5 + guard,
+            (overall.max.y - overall.min.y) * 0.5 + guard,
+            (overall.max.z - overall.min.z) * 0.5 + guard
         };
-        model.bounds_radius = static_cast<float>(length(half));
+        model.bounds_radius = static_cast<float>(length(half) + 1e-4);
     }
 
     col::ColWriteConfig write_config{};
