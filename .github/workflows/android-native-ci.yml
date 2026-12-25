@@ -97,15 +97,10 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-  arm64-instrumented:
-    name: ARM64 Android JNI instrumentation
-    runs-on: ubuntu-24.04-arm
+  android-instrumented:
+    name: Android JNI instrumentation
+    runs-on: ubuntu-latest
     steps:
-      - name: Confirm ARM64 runner architecture
-        run: |
-          test "$(uname -m)" = "aarch64"
-          uname -a
-
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
 
@@ -130,12 +125,12 @@ jobs:
         with:
           packages: "platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
 
-      - name: Run instrumentation tests on ARM64 Android
+      - name: Run instrumentation tests on Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_6
           cores: 2
           ram-size: 4096M
@@ -144,5 +139,47 @@ jobs:
             set -euo pipefail
             DEVICE_ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
             echo "Android emulator ABI: ${DEVICE_ABI}"
-            test "${DEVICE_ABI}" = "arm64-v8a"
+            test "${DEVICE_ABI}" = "x86_64"
             gradle --no-daemon --console=plain :app:connectedDebugAndroidTest --stacktrace
+
+  arm64-jni-host:
+    name: AArch64 JNI host runtime
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Confirm ARM64 runner architecture
+        run: |
+          test "$(uname -m)" = "aarch64"
+          uname -a
+
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Build and run JNI shared library on ARM64 JVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/jni-lib" "${RUNNER_TEMP}/jni-classes"
+          c++ -std=c++20 -O2 -fPIC -shared -Wall -Wextra -Wpedantic \
+            -I"${JAVA_HOME}/include" \
+            -I"${JAVA_HOME}/include/linux" \
+            -Inative-engine/include \
+            native-bridge/src/main/cpp/colgen_jni.cpp \
+            -o "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so"
+          readelf -h "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so" | tee "${RUNNER_TEMP}/jni-host-elf-header.txt"
+          grep -Eq 'Machine:.*AArch64' "${RUNNER_TEMP}/jni-host-elf-header.txt"
+          javac -d "${RUNNER_TEMP}/jni-classes" \
+            ci/jni-host-test/src/com/colgenerator/nativebridge/NativeEngineBridge.java
+          java -Djava.library.path="${RUNNER_TEMP}/jni-lib" \
+            -cp "${RUNNER_TEMP}/jni-classes" \
+            com.colgenerator.nativebridge.NativeEngineBridge
