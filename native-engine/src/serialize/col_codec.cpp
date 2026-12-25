@@ -95,7 +95,9 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
     !valid_indices(m.vertices,m.faces)||!valid_indices(m.shadow_vertices,m.shadow_faces)){
   error(r.diagnostics,"ERR_COL_MODEL_INVALID","Invalid bounds, non-finite coordinates, primitive limit, or face index.");return r;
  }
- for(const auto& v:m.vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","A vertex lies outside the declared AABB or bounding sphere.");return r;}\n for(const auto& v:m.shadow_vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS","A shadow vertex lies outside the declared bounds.");return r;}\n for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
+ for(const auto& v:m.vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","A vertex lies outside the declared AABB or bounding sphere.");return r;}
+ for(const auto& v:m.shadow_vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS","A shadow vertex lies outside the declared bounds.");return r;}
+ for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
  for(const auto& b:m.boxes)if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z){error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;}
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
@@ -124,7 +126,7 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  while(b.size()%4)b.push_back(0);
  const auto fo=m.faces.empty()?0u:rel(b.size());put_faces(b,m.faces);
  std::uint32_t svo=0,sfo=0;
- if(v3&&!m.shadow_vertices.empty()){svo=rel(b.size());for(const auto& v:m.shadow_vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y,z);encode(v.z,z);put(b,x);put(b,y);put(b,z);}while(b.size()%4)b.push_back(0);sfo=m.shadow_faces.empty()?0u:rel(b.size());put_faces(b,m.shadow_faces);}
+ if(v3&&!m.shadow_vertices.empty()){svo=rel(b.size());for(const auto& v:m.shadow_vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y);encode(v.z,z);put(b,x);put(b,y);put(b,z);}while(b.size()%4)b.push_back(0);sfo=m.shadow_faces.empty()?0u:rel(b.size());put_faces(b,m.shadow_faces);}
  if(b.size()>std::numeric_limits<std::uint32_t>::max()+std::size_t(8)){error(r.diagnostics,"ERR_COL_SIZE_LIMIT","COL buffer exceeds 32-bit size field.");return r;}
  patch32(b,4,static_cast<std::uint32_t>(b.size()-8));
  patch32(b,t,static_cast<std::uint32_t>(m.spheres.size()));patch32(b,t+4,static_cast<std::uint32_t>(m.boxes.size()));
