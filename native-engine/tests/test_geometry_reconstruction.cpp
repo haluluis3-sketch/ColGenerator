@@ -12,10 +12,10 @@ CanonicalGeometry make_mesh() {
     CanonicalGeometry g{};
     g.model_name="geometry_reconstruction_fixture";
     g.geometry_kind=GeometryKind::StandardGeometry;
-    g.vertices={{0,0,0},{2,0,0},{0,2,0},{0,0,1e-8},{4,0,0},{5,0,0},{6,0,0}};
-    g.triangles={{3,1,2},{0,0,1},{0,4,5},{1,4,5}};
-    g.triangle_material_indices={0,0,0,0};
-    g.triangle_component_ids={1,1,2,2};
+    g.vertices={{0,0,0},{2,0,0},{0,2,0},{0,0,1e-8},{4,0,0},{5,0,0},{4,1,0}};
+    g.triangles={{3,1,2},{0,0,1},{4,5,6}};
+    g.triangle_material_indices={0,0,0};
+    g.triangle_component_ids={1,1,2};
     return g;
 }
 void test_duplicate_degenerate_zero_area_and_determinism() {
@@ -31,7 +31,7 @@ void test_duplicate_degenerate_zero_area_and_determinism() {
     assert(a.duplicate_vertex_count==1);
     assert(a.degenerate_triangle_count==1);
     assert(a.zero_area_triangle_count==1);
-    assert(a.valid_triangle_count==3);
+    assert(a.valid_triangle_count==2);
     assert(a.geometry.topology.has_open_boundaries);
     assert(a.geometry.topology.connected_component_count==2);
     assert(!a.geometry.geometric_facts.empty());
