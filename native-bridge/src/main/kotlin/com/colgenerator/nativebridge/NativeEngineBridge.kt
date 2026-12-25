@@ -147,11 +147,9 @@ object NativeEngineBridge {
     private external fun nativeProbeCanonicalContract(modelName: String): Boolean
     private external fun nativeInspectPayload(payload: ByteArray): LongArray?
 
-    private companion object {
-        const val NATIVE_PAYLOAD_RESULT_SIZE = 4
-        const val EMPTY_BOUNDARY_BYTE = -1L
-        const val FNV1A_32_OFFSET_BASIS = 2_166_136_261L
-        const val FNV1A_32_PRIME = 16_777_619L
-        const val UINT32_MASK = 0xFFFF_FFFFL
-    }
+    private const val NATIVE_PAYLOAD_RESULT_SIZE = 4
+    private const val EMPTY_BOUNDARY_BYTE = -1L
+    private const val FNV1A_32_OFFSET_BASIS = 2_166_136_261L
+    private const val FNV1A_32_PRIME = 16_777_619L
+    private const val UINT32_MASK = 0xFFFF_FFFFL
 }
