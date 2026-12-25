@@ -20,3 +20,14 @@ endif()
 add_test(NAME ColgenContractTests COMMAND colgen_contract_tests)
 add_test(NAME ColgenGeomReconstructionTests COMMAND colgen_geom_reconstruction_tests)
 add_test(NAME ColgenColCodecTests COMMAND colgen_col_codec_tests)
+
+add_executable(colgen_basic_collision_tests test_basic_collision_generator.cpp)
+target_link_libraries(colgen_basic_collision_tests PRIVATE colgen_contracts colgen_geom colgen_col colgen_basic_col)
+
+if(MSVC)
+    target_compile_options(colgen_basic_collision_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_basic_collision_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenBasicCollisionTests COMMAND colgen_basic_collision_tests)
