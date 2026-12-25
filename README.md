@@ -11,7 +11,7 @@ The `foundation/bootstrap` branch contains the native geometry pipeline through 
 - **M05 — Basic collision generation:** conservative component-level box/sphere selection with mesh-face fallback, followed by COL encode/decode validation.
 - **M06 — Structural analysis:** deterministic negative-space feature IDs, planar nested boundary-loop detection, clearance estimates, candidate classification with uncertainty, and collision validation against boxes, spheres, and triangle faces.
 
-**Verification status:** GitHub Actions run [#57](https://github.com/haluluis3-sketch/ColGenerator/actions/runs/51770497420) completed successfully. The host-native CMake build succeeded, all five CTest executables passed, Kotlin core-model unit tests passed, and `gradle :app:assembleDebug` succeeded. The final job logs for this run contain no compiler warnings or errors in the selected build output.
+**Verification status:** GitHub Actions run [#58](https://github.com/haluluis3-sketch/ColGenerator/actions/runs/51771064472) completed successfully. The host-native CMake build succeeded, all five CTest executables passed, Kotlin core-model unit tests passed, and `gradle :app:assembleDebug` succeeded. The final job logs for this run contain no compiler warnings or errors in the selected build output.
 
 **Runtime status:** `ENGINE_VERIFIED` is intentionally withheld. The APK was assembled, but the app and generated COL files have not been validated in GTA San Andreas Android on the target device/runtime.
 
