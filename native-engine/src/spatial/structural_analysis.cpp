@@ -300,20 +300,6 @@ double distance_point_polygon(const Vec2& p,
     return best;
 }
 
-bool segment_intersects_polygon_interior(const Vec2& a, const Vec2& b,
-                                         const std::vector<Vec2>& polygon) noexcept {
-    if (point_in_polygon(a, polygon, false) ||
-        point_in_polygon(b, polygon, false)) return true;
-    const Vec2 midpoint{(a.x + b.x) * 0.5, (a.y + b.y) * 0.5};
-    if (point_in_polygon(midpoint, polygon, false)) return true;
-
-    for (std::size_t i = 0; i < polygon.size(); ++i) {
-        if (proper_segments_intersect(
-                a, b, polygon[i], polygon[(i + 1u) % polygon.size()])) return true;
-    }
-    return false;
-}
-
 std::vector<Vec2> convex_hull(std::vector<Vec2> points) {
     std::sort(points.begin(), points.end(), [](const Vec2& a, const Vec2& b) {
         return a.x != b.x ? a.x < b.x : a.y < b.y;
@@ -522,67 +508,66 @@ bool face_blocks_polygon(const Vec3d& a, const Vec3d& b, const Vec3d& c,
                          const PlaneFrame& frame,
                          const std::vector<Vec2>& opening,
                          double margin) {
-    const std::array<Vec3d, 3> points{{a, b, c}};
-    std::array<double, 3> distances{};
-    double min_distance = std::numeric_limits<double>::infinity();
-    double max_distance = -std::numeric_limits<double>::infinity();
-    bool all_near_plane = true;
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        distances[i] = signed_plane_distance(frame, points[i]);
-        min_distance = std::min(min_distance, distances[i]);
-        max_distance = std::max(max_distance, distances[i]);
-        all_near_plane = all_near_plane &&
-            std::fabs(distances[i]) <= margin + kContainmentEpsilon;
-    }
-    if (min_distance > margin || max_distance < -margin) return false;
+    std::vector<Vec3d> clipped{a, b, c};
 
-    if (all_near_plane) {
-        std::vector<Vec2> triangle{
-            project(frame, a), project(frame, b), project(frame, c)
-        };
-        return polygons_overlap_positive(opening, triangle);
-    }
+    // Clip the collision triangle to the aperture's +/- clearance slab. Testing
+    // only its exact plane intersection misses faces that are close enough to
+    // obstruct the opening under the configured probe margin.
+    const auto clip_half_space = [&frame](
+        const std::vector<Vec3d>& input, double limit, bool keep_less_equal) {
+        std::vector<Vec3d> output;
+        if (input.empty()) return output;
+        output.reserve(input.size() + 2u);
 
-    std::vector<Vec3d> intersections;
-    intersections.reserve(6u);
-    const auto add_unique = [&intersections](const Vec3d& point) {
-        for (const auto& existing : intersections) {
-            if (length(subtract(existing, point)) <= kContainmentEpsilon) return;
+        for (std::size_t i = 0; i < input.size(); ++i) {
+            const Vec3d& current = input[i];
+            const Vec3d& next = input[(i + 1u) % input.size()];
+            const double current_distance = signed_plane_distance(frame, current);
+            const double next_distance = signed_plane_distance(frame, next);
+            const bool current_inside = keep_less_equal
+                ? current_distance <= limit + kContainmentEpsilon
+                : current_distance >= limit - kContainmentEpsilon;
+            const bool next_inside = keep_less_equal
+                ? next_distance <= limit + kContainmentEpsilon
+                : next_distance >= limit - kContainmentEpsilon;
+
+            if (current_inside != next_inside) {
+                const double denominator = next_distance - current_distance;
+                if (std::fabs(denominator) > kGeometryEpsilon) {
+                    const double t = std::clamp(
+                        (limit - current_distance) / denominator, 0.0, 1.0);
+                    output.push_back(add(current, multiply(
+                        subtract(next, current), t)));
+                }
+            }
+            if (next_inside) output.push_back(next);
         }
-        intersections.push_back(point);
-    };
-    for (std::size_t i = 0; i < 3u; ++i) {
-        const std::size_t next = (i + 1u) % 3u;
-        const double d0 = distances[i];
-        const double d1 = distances[next];
-        if (std::fabs(d0) <= kContainmentEpsilon) add_unique(points[i]);
-        if ((d0 < 0.0 && d1 > 0.0) || (d0 > 0.0 && d1 < 0.0)) {
-            const double t = d0 / (d0 - d1);
-            add_unique(add(points[i], multiply(
-                subtract(points[next], points[i]), t)));
-        }
-    }
-    if (intersections.size() < 2u) return false;
 
-    std::size_t best_a = 0u;
-    std::size_t best_b = 1u;
-    double best_distance = distance2(project(frame, intersections[0]),
-                                     project(frame, intersections[1]));
-    for (std::size_t i = 0; i < intersections.size(); ++i) {
-        for (std::size_t j = i + 1u; j < intersections.size(); ++j) {
-            const double candidate = distance2(
-                project(frame, intersections[i]), project(frame, intersections[j]));
-            if (candidate > best_distance) {
-                best_distance = candidate;
-                best_a = i;
-                best_b = j;
+        std::vector<Vec3d> deduplicated;
+        deduplicated.reserve(output.size());
+        for (const auto& point : output) {
+            if (deduplicated.empty() ||
+                length(subtract(deduplicated.back(), point)) > kContainmentEpsilon) {
+                deduplicated.push_back(point);
             }
         }
-    }
-    if (best_distance <= kGeometryEpsilon) return false;
-    return segment_intersects_polygon_interior(
-        project(frame, intersections[best_a]),
-        project(frame, intersections[best_b]), opening);
+        if (deduplicated.size() > 1u &&
+            length(subtract(deduplicated.front(), deduplicated.back())) <=
+                kContainmentEpsilon) {
+            deduplicated.pop_back();
+        }
+        return deduplicated;
+    };
+
+    clipped = clip_half_space(clipped, margin, true);
+    clipped = clip_half_space(clipped, -margin, false);
+    if (clipped.size() < 3u) return false;
+
+    std::vector<Vec2> projected;
+    projected.reserve(clipped.size());
+    for (const auto& point : clipped) projected.push_back(project(frame, point));
+    const auto footprint = convex_hull(std::move(projected));
+    return polygons_overlap_positive(opening, footprint);
 }
 
 void add_violation(NegativeSpaceValidationResult& result,
