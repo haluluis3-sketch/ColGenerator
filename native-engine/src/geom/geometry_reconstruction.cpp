@@ -159,6 +159,8 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     }
 
     std::vector<Vec3d> vertices;
+    std::vector<Vec3d> clean_normals;
+    const bool has_vertex_normals=input.normals.size()==input.vertices.size();
     std::vector<std::uint32_t> remap(input.vertices.size());
     std::map<QuantizedKey,std::vector<std::uint32_t>> buckets;
     Aabb3d bounds{};
@@ -187,6 +189,7 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         if (!found) {
             const auto index=static_cast<std::uint32_t>(vertices.size());
             vertices.push_back(v); remap[i]=index; buckets[key].push_back(index);
+            if (has_vertex_normals) clean_normals.push_back(input.normals[i]);
             expand_bounds(bounds,v);
         }
     }
@@ -231,6 +234,8 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         a=root(a); b=root(b); if (a!=b) parent[b]=a;
     };
     std::map<EdgeKey,EdgeUse> edges;
+    std::uint32_t coplanar_adjacent_pairs=0;
+    const double planar_threshold=std::clamp(config.planar_normal_dot_threshold,-1.0,1.0);
     std::vector<TriangleIndices> triangles;
     std::vector<std::uint32_t> materials,components;
     triangles.reserve(valid.size()); materials.reserve(valid.size()); components.reserve(valid.size());
@@ -269,10 +274,13 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         const auto& key=entry.first; const auto& use=entry.second;
         if (use.count==1) ++r.boundary_edge_count;
         else if (use.count>2) ++r.non_manifold_edge_count;
-        else if (use.count==2 && use.first_from==use.second_from && use.first_to==use.second_to) {
-            r.orientation_issues.push_back({use.second_triangle,key.a,key.b,
-                dot(valid[use.first_triangle].normal,valid[use.second_triangle].normal),
-                "Adjacent faces traverse their shared edge in the same direction"});
+        else if (use.count==2) {
+            const double normal_dot=dot(valid[use.first_triangle].normal,valid[use.second_triangle].normal);
+            if (normal_dot>=planar_threshold) ++coplanar_adjacent_pairs;
+            if (use.first_from==use.second_from && use.first_to==use.second_to) {
+                r.orientation_issues.push_back({use.second_triangle,key.a,key.b,normal_dot,
+                    "Adjacent faces traverse their shared edge in the same direction"});
+            }
         }
     }
 
@@ -287,6 +295,7 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     r.geometry.triangles=std::move(triangles);
     r.geometry.triangle_material_indices=std::move(materials);
     r.geometry.triangle_component_ids=std::move(components);
+    if (has_vertex_normals) r.geometry.normals=std::move(clean_normals);
     r.geometry.bounds_aabb=bounds;
     if (bounds.valid) {
         const Vec3d center{(bounds.min.x+bounds.max.x)*0.5,(bounds.min.y+bounds.max.y)*0.5,(bounds.min.z+bounds.max.z)*0.5};
@@ -310,6 +319,7 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     fact("boundary_edge_count",r.boundary_edge_count);
     fact("non_manifold_edge_count",r.non_manifold_edge_count);
     r.geometry.geometric_facts.push_back({"total_surface_area",std::to_string(total_area)});
+    fact("coplanar_adjacent_face_pairs",coplanar_adjacent_pairs);
     if (total_area>0.0 && upward_area/total_area>=0.5) {
         r.geometry.geometric_facts.push_back({"dominant_horizontal_upward_surface","true"});
         r.geometry.functional_inferences.push_back({"candidate_walkable_or_floor_surface",0.60,
