@@ -31,3 +31,17 @@ else()
 endif()
 
 add_test(NAME ColgenBasicCollisionTests COMMAND colgen_basic_collision_tests)
+
+
+add_executable(colgen_structural_analysis_tests test_structural_analysis.cpp)
+target_link_libraries(colgen_structural_analysis_tests PRIVATE
+    colgen_contracts colgen_geom colgen_col colgen_spatial
+)
+
+if(MSVC)
+    target_compile_options(colgen_structural_analysis_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_structural_analysis_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenStructuralAnalysisTests COMMAND colgen_structural_analysis_tests)
