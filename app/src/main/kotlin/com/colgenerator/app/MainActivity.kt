@@ -2,7 +2,6 @@ package com.colgenerator.app
 
 import android.content.Intent
 import android.database.Cursor
-import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -35,8 +34,6 @@ class MainActivity : ComponentActivity() {
             selectedSource = SelectedSource(resolveDisplayName(uri), savedUri)
         }
 
-        window.statusBarColor = AndroidColor.rgb(16, 17, 20)
-        window.navigationBarColor = AndroidColor.rgb(16, 17, 20)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
