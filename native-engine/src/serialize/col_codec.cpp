@@ -93,7 +93,7 @@ ColWriteResult write_col_model(const ColModel& m,const ColWriteConfig& c) {
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
  if(c.target_format==ColTargetFormat::Col2&&(!m.shadow_vertices.empty()||!m.shadow_faces.empty())){error(r.diagnostics,"ERR_COL2_SHADOW","COL2 does not accept shadow mesh records.");return r;}
- if(!m.shadow_faces.empty()&&m.shadow_vertices.empty()){error(r.diagnostics,"ERR_COL_SHADOW_EMPTY","Shadow faces require shadow vertices.");return r;}
+ if(m.shadow_vertices.empty()!=m.shadow_faces.empty()){error(r.diagnostics,"ERR_COL_SHADOW_EMPTY","Shadow vertices and shadow faces must either both be present or both be empty; the format table has no independent shadow-vertex count.");return r;}
  if(!m.shadow_vertices.empty()){
   const auto q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
   if(!q.within_range||!q.within_tolerance){error(r.diagnostics,"ERR_COL_SHADOW_QUANT","Shadow vertex quantization failed.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
