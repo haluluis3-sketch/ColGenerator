@@ -177,7 +177,7 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  std::uint32_t sc,bc,fc,vc,so,bo,lo,vo,fo,sfc=0,svo=0,sfo=0;
  if(!get(d,n,72,sc)||!get(d,n,76,bc)||!get(d,n,80,fc)||!get(d,n,84,vc)||!get(d,n,88,so)||!get(d,n,92,bo)||!get(d,n,96,lo)||!get(d,n,100,vo)||!get(d,n,104,fo)||(v3&&(!get(d,n,108,sfc)||!get(d,n,112,svo)||!get(d,n,116,sfo)))){error(r.diagnostics,"ERR_COL_TABLE","Truncated section table.");return r;}
  if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||vc>65535||sfc>kMaxRecords){error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;}
- std::size_t sp,bp,vp,fp,svp,sfp;
+ std::size_t sp=0,bp=0,vp=0,fp=0,svp=0,sfp=0;
  if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||!section_ok(vo,vc,6,end,vp)||!section_ok(fo,fc,8,end,fp)||!section_ok(sfo,sfc,8,end,sfp)){error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;}
  if((so&&so%4u)||(bo&&bo%4u)||(vo&&vo%4u)||(fo&&fo%4u)||(sfo&&sfo%4u)){error(r.diagnostics,"ERR_COL_ALIGNMENT","A section offset violates 4-byte record alignment.");return r;}
  struct Range{std::size_t begin,end;};std::vector<Range> ranges;
