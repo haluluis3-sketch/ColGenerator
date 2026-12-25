@@ -1,4 +1,5 @@
 #include "colgen/basic_collision_generator.hpp"
+#include "colgen/structural_analysis.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -287,6 +288,16 @@ BasicCollisionResult generate_basic_collision(
         }
     }
 
+    result.structural_analysis = spatial::analyze_structural_geometry(geometry);
+    if (!result.structural_analysis.ok) {
+        result.diagnostics.errors.insert(result.diagnostics.errors.end(),
+            result.structural_analysis.diagnostics.errors.begin(),
+            result.structural_analysis.diagnostics.errors.end());
+        result.diagnostics.level = result.structural_analysis.diagnostics.level;
+        result.diagnostics.status = result.structural_analysis.diagnostics.status;
+        return result;
+    }
+
     std::map<std::uint32_t, ComponentBucket> components;
     for (std::size_t i = 0; i < geometry.triangles.size(); ++i) {
         const auto& tri = geometry.triangles[i];
@@ -424,6 +435,21 @@ BasicCollisionResult generate_basic_collision(
         };
         model.bounds_radius = static_cast<float>(length(half) + 1e-4);
     }
+
+    result.structural_validation =
+        spatial::validate_collision_against_negative_space(
+            result.structural_analysis.protected_regions, model);
+    if (!result.structural_validation.passed) {
+        result.diagnostics.errors.insert(result.diagnostics.errors.end(),
+            result.structural_validation.diagnostics.errors.begin(),
+            result.structural_validation.diagnostics.errors.end());
+        result.diagnostics.level = result.structural_validation.diagnostics.level;
+        result.diagnostics.status = result.structural_validation.diagnostics.status;
+        return result;
+    }
+    result.diagnostics.errors.insert(result.diagnostics.errors.end(),
+        result.structural_analysis.diagnostics.errors.begin(),
+        result.structural_analysis.diagnostics.errors.end());
 
     col::ColWriteConfig write_config{};
     write_config.target_format = config.target_format;
