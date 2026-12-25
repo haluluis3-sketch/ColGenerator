@@ -817,6 +817,61 @@ StructuralAnalysisResult analyze_structural_geometry(
         features.push_back(std::move(feature));
     }
 
+    // Preserve M3 opening metadata even when a boundary polygon is unavailable.
+    for (const auto& inherited : geometry.topology.protected_openings) {
+        const auto& bounds = inherited.bounds;
+        const bool valid_bounds = bounds.valid && finite(bounds.min) && finite(bounds.max) &&
+            bounds.min.x <= bounds.max.x && bounds.min.y <= bounds.max.y &&
+            bounds.min.z <= bounds.max.z;
+        if (!valid_bounds || !std::isfinite(inherited.min_clearance) ||
+            inherited.min_clearance < 0.0) {
+            add_error(result.diagnostics, "ERR_SPATIAL_INVALID_INHERITED_OPENING",
+                "CanonicalGeometry contains invalid protected-opening metadata",
+                ErrorSeverity::Error,
+                "Repair the M3 ProtectedOpening bounds and clearance before structural validation");
+            result.diagnostics.status = ValidationStatus::Invalid;
+            return result;
+        }
+
+        const Vec3d inherited_center{
+            (bounds.min.x + bounds.max.x) * 0.5,
+            (bounds.min.y + bounds.max.y) * 0.5,
+            (bounds.min.z + bounds.max.z) * 0.5
+        };
+        const auto duplicate = std::find_if(features.begin(), features.end(),
+            [&bounds, &inherited_center](const NegativeSpaceFeature& candidate) {
+                const double center_distance = length(subtract(candidate.centroid, inherited_center));
+                const double bounds_delta =
+                    std::fabs(candidate.bounds.min.x - bounds.min.x) +
+                    std::fabs(candidate.bounds.min.y - bounds.min.y) +
+                    std::fabs(candidate.bounds.min.z - bounds.min.z) +
+                    std::fabs(candidate.bounds.max.x - bounds.max.x) +
+                    std::fabs(candidate.bounds.max.y - bounds.max.y) +
+                    std::fabs(candidate.bounds.max.z - bounds.max.z);
+                return center_distance <= 1e-5 && bounds_delta <= 1e-5;
+            });
+        if (duplicate != features.end()) continue;
+
+        NegativeSpaceFeature feature{};
+        feature.kind = NegativeSpaceKind::UnknownOpening;
+        feature.bounds = bounds;
+        feature.centroid = inherited_center;
+        feature.span_x = bounds.max.x - bounds.min.x;
+        feature.span_y = bounds.max.y - bounds.min.y;
+        feature.span_z = bounds.max.z - bounds.min.z;
+        feature.min_clearance = inherited.min_clearance;
+        feature.is_ambiguous = inherited.ambiguous;
+        feature.inference_confidence = 0.40;
+        feature.factual_summary =
+            "Inherited M3 protected-opening metadata; polygonal boundary loop unavailable";
+        feature.uncertainty_note =
+            "Validation uses a conservative expanded AABB because M3 metadata does not "
+            "include ordered boundary vertices.";
+        feature.validation_status = inherited.status == ValidationStatus::Invalid
+            ? ValidationStatus::ValidWithWarnings : inherited.status;
+        features.push_back(std::move(feature));
+    }
+
     std::sort(features.begin(), features.end(),
         [](const NegativeSpaceFeature& a, const NegativeSpaceFeature& b) {
             if (a.centroid.x != b.centroid.x) return a.centroid.x < b.centroid.x;
@@ -902,14 +957,14 @@ NegativeSpaceValidationResult validate_collision_against_negative_space(
             bool blocks = false;
             if (has_polygon) {
                 blocks = box_blocks_polygon(box, frame, opening, margin);
-            } else {
-                const Vec3d center = feature.centroid;
-                blocks = center.x >= static_cast<double>(box.min.x) - margin &&
-                         center.x <= static_cast<double>(box.max.x) + margin &&
-                         center.y >= static_cast<double>(box.min.y) - margin &&
-                         center.y <= static_cast<double>(box.max.y) + margin &&
-                         center.z >= static_cast<double>(box.min.z) - margin &&
-                         center.z <= static_cast<double>(box.max.z) + margin;
+            } else if (feature.bounds.valid) {
+                blocks =
+                    static_cast<double>(box.max.x) >= feature.bounds.min.x - margin &&
+                    static_cast<double>(box.min.x) <= feature.bounds.max.x + margin &&
+                    static_cast<double>(box.max.y) >= feature.bounds.min.y - margin &&
+                    static_cast<double>(box.min.y) <= feature.bounds.max.y + margin &&
+                    static_cast<double>(box.max.z) >= feature.bounds.min.z - margin &&
+                    static_cast<double>(box.min.z) <= feature.bounds.max.z + margin;
             }
             if (blocks) {
                 add_violation(result, feature, "BOX", i,
@@ -931,10 +986,16 @@ NegativeSpaceValidationResult validate_collision_against_negative_space(
             bool blocks = false;
             if (has_polygon) {
                 blocks = sphere_blocks_polygon(sphere, frame, opening, margin);
-            } else {
-                const double dx = feature.centroid.x - sphere.center.x;
-                const double dy = feature.centroid.y - sphere.center.y;
-                const double dz = feature.centroid.z - sphere.center.z;
+            } else if (feature.bounds.valid) {
+                const double cx = std::clamp(static_cast<double>(sphere.center.x),
+                    feature.bounds.min.x, feature.bounds.max.x);
+                const double cy = std::clamp(static_cast<double>(sphere.center.y),
+                    feature.bounds.min.y, feature.bounds.max.y);
+                const double cz = std::clamp(static_cast<double>(sphere.center.z),
+                    feature.bounds.min.z, feature.bounds.max.z);
+                const double dx = static_cast<double>(sphere.center.x) - cx;
+                const double dy = static_cast<double>(sphere.center.y) - cy;
+                const double dz = static_cast<double>(sphere.center.z) - cz;
                 const double radius = static_cast<double>(sphere.radius) + margin;
                 blocks = dx * dx + dy * dy + dz * dz <= radius * radius;
             }
@@ -965,11 +1026,24 @@ NegativeSpaceValidationResult validate_collision_against_negative_space(
             bool blocks = false;
             if (has_polygon) {
                 blocks = face_blocks_polygon(a, b, c, frame, opening, margin);
-            } else {
-                // Without a boundary polygon, only reject a face whose vertices or
-                // centroid lie within the probe radius of the recorded feature center.
-                const Vec3d face_center = multiply(add(add(a, b), c), 1.0 / 3.0);
-                blocks = length(subtract(face_center, feature.centroid)) <= margin;
+            } else if (feature.bounds.valid) {
+                const Vec3d face_min{
+                    std::min({a.x, b.x, c.x}),
+                    std::min({a.y, b.y, c.y}),
+                    std::min({a.z, b.z, c.z})
+                };
+                const Vec3d face_max{
+                    std::max({a.x, b.x, c.x}),
+                    std::max({a.y, b.y, c.y}),
+                    std::max({a.z, b.z, c.z})
+                };
+                blocks =
+                    face_max.x >= feature.bounds.min.x - margin &&
+                    face_min.x <= feature.bounds.max.x + margin &&
+                    face_max.y >= feature.bounds.min.y - margin &&
+                    face_min.y <= feature.bounds.max.y + margin &&
+                    face_max.z >= feature.bounds.min.z - margin &&
+                    face_min.z <= feature.bounds.max.z + margin;
             }
             if (blocks) {
                 add_violation(result, feature, "FACE", i,
