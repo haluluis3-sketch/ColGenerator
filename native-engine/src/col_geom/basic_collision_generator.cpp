@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -287,7 +288,7 @@ BasicCollisionResult generate_basic_collision(
         const auto metrics = measure_component(geometry, component);
         const bool can_sphere = config.allow_sphere_primitives && metrics.closed &&
             metrics.aspect_ratio <= config.sphere_aspect_ratio_max &&
-            metrics.sphericity >= 0.88;
+            metrics.sphericity >= 0.80;
         const bool can_box = config.allow_box_primitives && metrics.closed &&
             metrics.dx > kGeometryEpsilon && metrics.dy > kGeometryEpsilon &&
             metrics.dz > kGeometryEpsilon &&
