@@ -482,7 +482,7 @@ BasicCollisionResult generate_basic_collision(
     result.diagnostics.status = result.serialized.diagnostics.status;
     result.diagnostics.errors.insert(result.diagnostics.errors.end(),
         result.serialized.diagnostics.errors.begin(), result.serialized.diagnostics.errors.end());
-    const has_warning = std::any_of(result.diagnostics.errors.begin(),
+    const bool has_warning = std::any_of(result.diagnostics.errors.begin(),
         result.diagnostics.errors.end(), [](const EngineError& error) {
             return error.severity == ErrorSeverity::Warning;
         });
