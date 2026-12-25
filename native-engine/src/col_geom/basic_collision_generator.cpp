@@ -1,0 +1,415 @@
+#include "colgen/basic_collision_generator.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace colgen::col_geom {
+namespace {
+
+constexpr double kGeometryEpsilon = 1e-12;
+constexpr std::size_t kMaxColRecords = 1000000;
+
+struct ComponentBucket {
+    std::uint32_t id = 0;
+    Aabb3d bounds{};
+    std::vector<std::uint32_t> triangles;
+};
+
+struct EdgeKey {
+    std::uint32_t a = 0;
+    std::uint32_t b = 0;
+    bool operator<(const EdgeKey& rhs) const noexcept {
+        return std::tie(a, b) < std::tie(rhs.a, rhs.b);
+    }
+};
+
+struct EdgeUse {
+    std::uint32_t count = 0;
+    int direction_balance = 0;
+};
+
+void add_error(DiagnosticLog& log, const char* id, const std::string& cause,
+               ErrorSeverity severity, const char* recommendation) {
+    log.errors.push_back({id, "05. Collision Geometry Engine", cause,
+                          severity, recommendation});
+}
+
+bool finite(const Vec3d& p) noexcept {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+Vec3d subtract(const Vec3d& a, const Vec3d& b) noexcept {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+Vec3d cross(const Vec3d& a, const Vec3d& b) noexcept {
+    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+}
+
+double dot(const Vec3d& a, const Vec3d& b) noexcept {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+double length(const Vec3d& v) noexcept {
+    return std::sqrt(dot(v, v));
+}
+
+void expand(Aabb3d& b, const Vec3d& p) {
+    if (!b.valid) {
+        b.min = p;
+        b.max = p;
+        b.valid = true;
+        return;
+    }
+    b.min = {std::min(b.min.x,p.x), std::min(b.min.y,p.y), std::min(b.min.z,p.z)};
+    b.max = {std::max(b.max.x,p.x), std::max(b.max.y,p.y), std::max(b.max.z,p.z)};
+}
+
+void merge(Aabb3d& dst, const Aabb3d& src) {
+    if (src.valid) {
+        expand(dst, src.min);
+        expand(dst, src.max);
+    }
+}
+
+bool closed_consistently_oriented(const CanonicalGeometry& g,
+                                  const ComponentBucket& component) {
+    std::map<EdgeKey, EdgeUse> edges;
+    for (const auto ti : component.triangles) {
+        const auto& t = g.triangles[ti];
+        const std::uint32_t from[3] = {t.i0, t.i1, t.i2};
+        const std::uint32_t to[3] = {t.i1, t.i2, t.i0};
+        for (int i = 0; i < 3; ++i) {
+            const auto lo = std::min(from[i], to[i]);
+            const auto hi = std::max(from[i], to[i]);
+            auto& use = edges[{lo, hi}];
+            ++use.count;
+            use.direction_balance += from[i] < to[i] ? 1 : -1;
+        }
+    }
+    return !edges.empty() && std::all_of(edges.begin(), edges.end(),
+        [](const auto& entry) {
+            return entry.second.count == 2 && entry.second.direction_balance == 0;
+        });
+}
+
+struct ShapeMetrics {
+    double dx = 0.0;
+    double dy = 0.0;
+    double dz = 0.0;
+    double volume = 0.0;
+    double area = 0.0;
+    double fill_ratio = 0.0;
+    double aspect_ratio = std::numeric_limits<double>::infinity();
+    double sphericity = 0.0;
+    bool closed = false;
+};
+
+ShapeMetrics measure_component(const CanonicalGeometry& g,
+                               const ComponentBucket& component) {
+    ShapeMetrics m{};
+    if (!component.bounds.valid) return m;
+    m.dx = component.bounds.max.x - component.bounds.min.x;
+    m.dy = component.bounds.max.y - component.bounds.min.y;
+    m.dz = component.bounds.max.z - component.bounds.min.z;
+    const double min_dim = std::min({m.dx, m.dy, m.dz});
+    const double max_dim = std::max({m.dx, m.dy, m.dz});
+    if (min_dim > kGeometryEpsilon) m.aspect_ratio = max_dim / min_dim;
+
+    double signed_volume_x6 = 0.0;
+    for (const auto ti : component.triangles) {
+        const auto& t = g.triangles[ti];
+        const auto& a = g.vertices[t.i0];
+        const auto& b = g.vertices[t.i1];
+        const auto& c = g.vertices[t.i2];
+        signed_volume_x6 += dot(a, cross(b, c));
+        m.area += 0.5 * length(cross(subtract(b, a), subtract(c, a)));
+    }
+    m.closed = closed_consistently_oriented(g, component);
+    if (m.closed) m.volume = std::fabs(signed_volume_x6) / 6.0;
+
+    const double aabb_volume = m.dx * m.dy * m.dz;
+    if (m.closed && aabb_volume > kGeometryEpsilon) {
+        m.fill_ratio = m.volume / aabb_volume;
+    }
+    if (m.closed && m.area > kGeometryEpsilon) {
+        constexpr double pi = 3.14159265358979323846;
+        m.sphericity = 36.0 * pi * m.volume * m.volume /
+                       (m.area * m.area * m.area);
+    }
+    return m;
+}
+
+void append_mesh_faces(const CanonicalGeometry& g, const ComponentBucket& component,
+                       std::vector<std::uint32_t>& remap, col::ColModel& model,
+                       const BasicCollisionConfig& config,
+                       BasicCollisionResult& result) {
+    for (const auto ti : component.triangles) {
+        const auto& tri = g.triangles[ti];
+        const std::uint32_t src[3] = {tri.i0, tri.i1, tri.i2};
+        for (const auto index : src) {
+            if (remap[index] != std::numeric_limits<std::uint32_t>::max()) continue;
+            if (model.vertices.size() >= 65535u) {
+                add_error(result.diagnostics, "ERR_COLGEN_VERT_CAP",
+                    "Mesh exceeds the COL 16-bit vertex-index capacity",
+                    ErrorSeverity::Error, "Reduce mesh complexity or split the collision model");
+                return;
+            }
+            remap[index] = static_cast<std::uint32_t>(model.vertices.size());
+            model.vertices.push_back(g.vertices[index]);
+        }
+        const auto material = ti < g.triangle_material_indices.size()
+            ? g.triangle_material_indices[ti] : config.default_surface_material;
+        const auto mat8 = static_cast<std::uint8_t>(std::min<std::uint32_t>(material, 255u));
+        if (material > 255u) {
+            add_error(result.diagnostics, "WARN_COLGEN_MATERIAL_CLAMPED",
+                "A triangle material index exceeded the COL surface byte range",
+                ErrorSeverity::Warning, "Map source materials to COL surface IDs before export");
+        }
+        model.faces.push_back({
+            static_cast<std::uint16_t>(remap[tri.i0]),
+            static_cast<std::uint16_t>(remap[tri.i1]),
+            static_cast<std::uint16_t>(remap[tri.i2]),
+            {mat8, 0u, 0u, 0u}
+        });
+        ++result.generated_faces;
+    }
+}
+
+}  // namespace
+
+BasicCollisionResult generate_basic_collision(
+    const CanonicalGeometry& geometry, const BasicCollisionConfig& config) {
+    BasicCollisionResult result{};
+    result.diagnostics.level = ValidationLevel::L2_GeometricIntegrity;
+    result.diagnostics.status = ValidationStatus::Invalid;
+
+    if (geometry.geometry_kind != GeometryKind::StandardGeometry) {
+        result.diagnostics.status = ValidationStatus::Unsupported;
+        add_error(result.diagnostics, "ERR_COLGEN_UNSUPPORTED_INPUT",
+            "Only reconstructed StandardGeometry can produce static collision",
+            ErrorSeverity::Error, "Provide static StandardGeometry from the reconstruction stage");
+        return result;
+    }
+    if (geometry.validation_status == ValidationStatus::Invalid ||
+        geometry.validation_status == ValidationStatus::Unsupported) {
+        result.diagnostics.status = geometry.validation_status;
+        add_error(result.diagnostics, "ERR_COLGEN_UNVERIFIED_GEOMETRY",
+            "Canonical geometry is not in a valid reconstruction state",
+            ErrorSeverity::Error, "Resolve reconstruction errors before collision generation");
+        return result;
+    }
+    if (geometry.vertices.empty() || geometry.triangles.empty()) {
+        add_error(result.diagnostics, "ERR_COLGEN_EMPTY_INPUT",
+            "Reconstructed geometry contains no vertices or triangles",
+            ErrorSeverity::Error, "Run geometry reconstruction on a non-empty indexed mesh");
+        return result;
+    }
+    if ((!geometry.triangle_component_ids.empty() &&
+         geometry.triangle_component_ids.size() != geometry.triangles.size()) ||
+        (!geometry.triangle_material_indices.empty() &&
+         geometry.triangle_material_indices.size() != geometry.triangles.size())) {
+        add_error(result.diagnostics, "ERR_COLGEN_METADATA_COUNT",
+            "Per-triangle metadata count does not match the triangle count",
+            ErrorSeverity::Error, "Re-run reconstruction and preserve aligned triangle metadata");
+        return result;
+    }
+    if (!std::isfinite(config.box_volume_fill_min) ||
+        config.box_volume_fill_min < 0.0 || config.box_volume_fill_min > 1.0 ||
+        !std::isfinite(config.sphere_aspect_ratio_max) ||
+        config.sphere_aspect_ratio_max < 1.0 ||
+        !std::isfinite(config.max_quantization_error_eq) ||
+        config.max_quantization_error_eq < 0.0) {
+        add_error(result.diagnostics, "ERR_COLGEN_CONFIG",
+            "Primitive-selection or quantization configuration is outside its valid range",
+            ErrorSeverity::Error, "Use finite thresholds: box fill [0,1], sphere aspect >=1, E_q >=0");
+        return result;
+    }
+
+    for (const auto& vertex : geometry.vertices) {
+        if (!finite(vertex)) {
+            add_error(result.diagnostics, "ERR_COLGEN_NONFINITE_VERTEX",
+                "Canonical geometry contains a non-finite vertex",
+                ErrorSeverity::Error, "Reject or repair non-finite source coordinates");
+            return result;
+        }
+    }
+
+    std::map<std::uint32_t, ComponentBucket> components;
+    for (std::size_t i = 0; i < geometry.triangles.size(); ++i) {
+        const auto& tri = geometry.triangles[i];
+        if (tri.i0 >= geometry.vertices.size() || tri.i1 >= geometry.vertices.size() ||
+            tri.i2 >= geometry.vertices.size()) {
+            add_error(result.diagnostics, "ERR_COLGEN_BAD_INDEX",
+                "Triangle index is outside the canonical vertex array",
+                ErrorSeverity::Error, "Re-run geometry reconstruction and inspect source indices");
+            return result;
+        }
+        if (tri.i0 == tri.i1 || tri.i1 == tri.i2 || tri.i2 == tri.i0 ||
+            length(cross(subtract(geometry.vertices[tri.i1], geometry.vertices[tri.i0]),
+                         subtract(geometry.vertices[tri.i2], geometry.vertices[tri.i0]))) <=
+                kGeometryEpsilon) {
+            add_error(result.diagnostics, "ERR_COLGEN_DEGENERATE_TRIANGLE",
+                "Canonical input contains a degenerate or zero-area triangle",
+                ErrorSeverity::Error, "Re-run geometry reconstruction before collision generation");
+            return result;
+        }
+        const std::uint32_t id = geometry.triangle_component_ids.empty()
+            ? 0u : geometry.triangle_component_ids[i];
+        auto& bucket = components[id];
+        bucket.id = id;
+        bucket.triangles.push_back(static_cast<std::uint32_t>(i));
+        expand(bucket.bounds, geometry.vertices[tri.i0]);
+        expand(bucket.bounds, geometry.vertices[tri.i1]);
+        expand(bucket.bounds, geometry.vertices[tri.i2]);
+    }
+
+    col::ColModel model{};
+    model.model_name = geometry.model_name.empty() ? "colgen_model" : geometry.model_name;
+    model.model_id = config.model_id;
+    model.format = config.target_format;
+
+    Aabb3d overall{};
+    std::vector<std::uint32_t> vertex_remap(
+        geometry.vertices.size(), std::numeric_limits<std::uint32_t>::max());
+    const bool protect_openings = !geometry.topology.protected_openings.empty();
+
+    for (const auto& entry : components) {
+        const auto& component = entry.second;
+        merge(overall, component.bounds);
+        const auto metrics = measure_component(geometry, component);
+        const bool can_sphere = config.allow_sphere_primitives && metrics.closed &&
+            metrics.aspect_ratio <= config.sphere_aspect_ratio_max &&
+            metrics.sphericity >= 0.88;
+        const bool can_box = config.allow_box_primitives && metrics.closed &&
+            metrics.dx > kGeometryEpsilon && metrics.dy > kGeometryEpsilon &&
+            metrics.dz > kGeometryEpsilon &&
+            metrics.fill_ratio >= config.box_volume_fill_min;
+
+        // Known openings are conservatively kept as triangles until M06 can associate
+        // each opening with a component and prove that a primitive preserves its clearance.
+        if (protect_openings || !metrics.closed) {
+            if (config.allow_mesh_faces) {
+                append_mesh_faces(geometry, component, vertex_remap, model, config, result);
+                if (!result.diagnostics.errors.empty() &&
+                    result.diagnostics.errors.back().severity == ErrorSeverity::Error) return result;
+            }
+            continue;
+        }
+
+        if (can_sphere && (!can_box || metrics.sphericity >= 0.92)) {
+            const Vec3d center{
+                (component.bounds.min.x + component.bounds.max.x) * 0.5,
+                (component.bounds.min.y + component.bounds.max.y) * 0.5,
+                (component.bounds.min.z + component.bounds.max.z) * 0.5
+            };
+            double radius = 0.0;
+            for (const auto ti : component.triangles) {
+                const auto& tri = geometry.triangles[ti];
+                for (const auto index : {tri.i0, tri.i1, tri.i2}) {
+                    radius = std::max(radius, length(subtract(geometry.vertices[index], center)));
+                }
+            }
+            model.spheres.push_back({
+                {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)},
+                static_cast<float>(radius),
+                {config.default_surface_material, 0u, 0u, 0u}
+            });
+            ++result.generated_spheres;
+        } else if (can_box) {
+            model.boxes.push_back({
+                {static_cast<float>(component.bounds.min.x), static_cast<float>(component.bounds.min.y), static_cast<float>(component.bounds.min.z)},
+                {static_cast<float>(component.bounds.max.x), static_cast<float>(component.bounds.max.y), static_cast<float>(component.bounds.max.z)},
+                {config.default_surface_material, 0u, 0u, 0u}
+            });
+            ++result.generated_boxes;
+        } else if (config.allow_mesh_faces) {
+            append_mesh_faces(geometry, component, vertex_remap, model, config, result);
+            if (!result.diagnostics.errors.empty() &&
+                result.diagnostics.errors.back().severity == ErrorSeverity::Error) return result;
+        }
+    }
+
+    if (result.generated_spheres == 0u && result.generated_boxes == 0u &&
+        result.generated_faces == 0u) {
+        add_error(result.diagnostics, "ERR_COLGEN_NO_PRIMITIVES",
+            "No collision primitives were generated under the active configuration",
+            ErrorSeverity::Error, "Enable mesh faces or a suitable primitive representation");
+        return result;
+    }
+    if (model.faces.size() > kMaxColRecords || model.spheres.size() > kMaxColRecords ||
+        model.boxes.size() > kMaxColRecords) {
+        add_error(result.diagnostics, "ERR_COLGEN_RECORD_CAP",
+            "Generated primitive count exceeds the codec record limit",
+            ErrorSeverity::Error, "Split the collision model into smaller pieces");
+        return result;
+    }
+
+    if (overall.valid) {
+        model.bounds_min = {static_cast<float>(overall.min.x), static_cast<float>(overall.min.y), static_cast<float>(overall.min.z)};
+        model.bounds_max = {static_cast<float>(overall.max.x), static_cast<float>(overall.max.y), static_cast<float>(overall.max.z)};
+        const Vec3d center{
+            (overall.min.x + overall.max.x) * 0.5,
+            (overall.min.y + overall.max.y) * 0.5,
+            (overall.min.z + overall.max.z) * 0.5
+        };
+        model.bounds_center = {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)};
+        const Vec3d half{
+            (overall.max.x - overall.min.x) * 0.5,
+            (overall.max.y - overall.min.y) * 0.5,
+            (overall.max.z - overall.min.z) * 0.5
+        };
+        model.bounds_radius = static_cast<float>(length(half));
+    }
+
+    col::ColWriteConfig write_config{};
+    write_config.target_format = config.target_format;
+    write_config.max_quantization_error_eq = config.max_quantization_error_eq;
+    write_config.allow_experimental_col4 = config.allow_experimental_col4;
+    write_config.run_readback_validation = true;
+    result.serialized = col::write_col_model(model, write_config);
+    if (!result.serialized.ok) {
+        result.diagnostics.errors.insert(result.diagnostics.errors.end(),
+            result.serialized.diagnostics.errors.begin(), result.serialized.diagnostics.errors.end());
+        result.diagnostics.level = result.serialized.diagnostics.level;
+        result.diagnostics.status = result.serialized.diagnostics.status;
+        return result;
+    }
+
+    const auto readback = col::read_col_buffer(
+        result.serialized.bytes.data(), result.serialized.bytes.size());
+    if (!readback.ok || readback.model.spheres.size() != model.spheres.size() ||
+        readback.model.boxes.size() != model.boxes.size() ||
+        readback.model.vertices.size() != model.vertices.size() ||
+        readback.model.faces.size() != model.faces.size()) {
+        add_error(result.diagnostics, "ERR_COLGEN_READBACK_MISMATCH",
+            "COL read-back did not reproduce the generated primitive record counts",
+            ErrorSeverity::Critical, "Inspect COL codec layout and generated section counts");
+        result.diagnostics.status = ValidationStatus::Invalid;
+        return result;
+    }
+
+    result.col_model = std::move(model);
+    result.ok = true;
+    result.diagnostics.level = ValidationLevel::L4_NumericalAccuracy;
+    result.diagnostics.status = result.serialized.diagnostics.status;
+    result.diagnostics.errors.insert(result.diagnostics.errors.end(),
+        result.serialized.diagnostics.errors.begin(), result.serialized.diagnostics.errors.end());
+    if (protect_openings) {
+        add_error(result.diagnostics, "WARN_COLGEN_OPENINGS_PRESERVED_AS_MESH",
+            "Known protected openings forced conservative triangle-mesh output",
+            ErrorSeverity::Warning, "M06 should associate openings with components before primitive fitting");
+        if (result.diagnostics.status == ValidationStatus::Valid)
+            result.diagnostics.status = ValidationStatus::ValidWithWarnings;
+    }
+    return result;
+}
+
+}  // namespace colgen::col_geom
