@@ -86,7 +86,7 @@ QuantizationReport evaluate_vertex_quantization(const std::vector<Vec3d>& vs,dou
  r.within_tolerance=r.within_range&&r.max_error_eq<=r.allowed_error_eq;return r;
 }
 
-ColWriteResult write_col_model(const ColModel& m,const ColWriteConfig& c) {
+static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfig& c) {
  ColWriteResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;r.diagnostics.status=ValidationStatus::Invalid;
  const bool c4=c.target_format==ColTargetFormat::Col4Experimental;
  if(c4&&!c.allow_experimental_col4){error(r.diagnostics,"ERR_COL4_DISABLED","COL4 requires explicit experimental opt-in");r.diagnostics.status=ValidationStatus::Unsupported;return r;}
@@ -136,6 +136,31 @@ ColWriteResult write_col_model(const ColModel& m,const ColWriteConfig& c) {
  r.ok=true;r.bytes=std::move(b);r.diagnostics.status=c4?ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
  if(c4)error(r.diagnostics,"WARN_COL4_EXPERIMENTAL","COL4 is experimental and has not been verified against the target runtime.",ErrorSeverity::Warning);
  return r;
+}
+
+namespace {
+ColWriteResult serialize_col2(const ColModel& model,const ColWriteConfig& config) {
+ auto c=config;c.target_format=ColTargetFormat::Col2;c.allow_experimental_col4=false;
+ return write_col_model_impl(model,c);
+}
+ColWriteResult serialize_col3(const ColModel& model,const ColWriteConfig& config) {
+ auto c=config;c.target_format=ColTargetFormat::Col3;c.allow_experimental_col4=false;
+ return write_col_model_impl(model,c);
+}
+ColWriteResult serialize_col4_experimental(const ColModel& model,const ColWriteConfig& config) {
+ auto c=config;c.target_format=ColTargetFormat::Col4Experimental;
+ return write_col_model_impl(model,c);
+}
+}
+ColWriteResult write_col_model(const ColModel& model,const ColWriteConfig& config) {
+ switch(config.target_format) {
+  case ColTargetFormat::Col2:return serialize_col2(model,config);
+  case ColTargetFormat::Col3:return serialize_col3(model,config);
+  case ColTargetFormat::Col4Experimental:return serialize_col4_experimental(model,config);
+ }
+ ColWriteResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;
+ r.diagnostics.status=ValidationStatus::Unsupported;
+ error(r.diagnostics,"ERR_COL_FORMAT","Unknown COL target format.");return r;
 }
 
 ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
