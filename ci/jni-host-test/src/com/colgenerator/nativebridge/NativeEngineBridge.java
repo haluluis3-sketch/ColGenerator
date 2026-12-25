@@ -21,6 +21,7 @@ public final class NativeEngineBridge {
     private native String nativeGetContractVersion();
     private native boolean nativeProbeCanonicalContract(String modelName);
     private native long[] nativeInspectPayload(byte[] payload);
+    private native void nativeThrowForTest();
 
     public static void main(String[] args) throws Exception {
         NativeEngineBridge bridge = new NativeEngineBridge();
@@ -47,6 +48,7 @@ public final class NativeEngineBridge {
         }
         verifyPayload(bridge, large);
         verifyWrongArgumentType(bridge);
+        verifyCppExceptionTranslation(bridge);
         verifyConcurrentCalls(bridge);
 
         System.out.println("ARM64_HOST_JNI_OK");
@@ -71,6 +73,16 @@ public final class NativeEngineBridge {
             throw new AssertionError("JVM accepted an argument with the wrong JNI signature type");
         } catch (IllegalArgumentException expected) {
             // The VM rejects the incompatible reference before entering native code.
+        }
+    }
+
+    private static void verifyCppExceptionTranslation(NativeEngineBridge bridge) {
+        try {
+            bridge.nativeThrowForTest();
+            throw new AssertionError("C++ exception was not translated to a Java exception");
+        } catch (IllegalStateException expected) {
+            require("controlled JNI exception translation test".equals(expected.getMessage()),
+                    "C++ exception message was not preserved");
         }
     }
 
