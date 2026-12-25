@@ -1,0 +1,61 @@
+name: ColGenerator Android & Native CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "m1/**"
+      - foundation/bootstrap
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: colgenerator-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK, NDK, and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-35
+            build-tools;35.0.0
+            ndk;27.1.12297006
+            cmake;3.22.1
+
+      - name: Run core-model unit tests
+        run: gradle :core-model:testDebugUnitTest --stacktrace
+
+      - name: Configure, build, and test native contracts
+        run: |
+          cmake -S native-engine -B build/native-engine \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCOLGEN_BUILD_TESTS=ON
+          cmake --build build/native-engine --parallel
+          ctest --test-dir build/native-engine --output-on-failure
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --stacktrace
