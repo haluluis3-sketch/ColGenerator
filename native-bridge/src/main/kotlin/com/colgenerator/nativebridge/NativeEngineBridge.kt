@@ -56,7 +56,7 @@ object NativeEngineBridge {
         if (ensureLoaded().isFailure) return UNLOADED
 
         return try {
-            nativeGetContractVersion().takeIf(String::isNotBlank) ?: UNLOADED
+            nativeGetContractVersion().takeIf { it.isNotBlank() } ?: UNLOADED
         } catch (_: LinkageError) {
             UNLOADED
         } catch (_: RuntimeException) {
