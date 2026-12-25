@@ -23,13 +23,16 @@ target_link_libraries(colgen_geom PUBLIC colgen_contracts)
 add_library(colgen_col STATIC src/serialize/col_codec.cpp)
 target_link_libraries(colgen_col PUBLIC colgen_contracts)
 
+add_library(colgen_spatial STATIC src/spatial/structural_analysis.cpp)
+target_link_libraries(colgen_spatial PUBLIC colgen_contracts colgen_col)
+
 add_library(colgen_basic_col STATIC src/col_geom/basic_collision_generator.cpp)
-target_link_libraries(colgen_basic_col PUBLIC colgen_contracts colgen_col)
+target_link_libraries(colgen_basic_col PUBLIC colgen_contracts colgen_col colgen_spatial)
 
 set(COLGEN_JNI_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../native-bridge/src/main/cpp/colgen_jni.cpp")
 if(ANDROID AND EXISTS "${COLGEN_JNI_SRC}")
     add_library(colgen_jni SHARED "${COLGEN_JNI_SRC}")
-    target_link_libraries(colgen_jni PRIVATE colgen_contracts colgen_geom colgen_col colgen_basic_col log)
+    target_link_libraries(colgen_jni PRIVATE colgen_contracts colgen_geom colgen_col colgen_spatial colgen_basic_col log)
 endif()
 
 if(COLGEN_BUILD_TESTS)
