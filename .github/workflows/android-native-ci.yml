@@ -11,6 +11,7 @@ on:
     branches:
       - main
       - develop
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -60,3 +61,11 @@ jobs:
 
       - name: Assemble debug APK
         run: gradle :app:assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ColGenerator-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
