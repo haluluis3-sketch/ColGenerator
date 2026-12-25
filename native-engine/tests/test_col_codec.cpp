@@ -4,7 +4,7 @@
 #include "colgen/col_codec.hpp"
 using namespace colgen;
 namespace {
-col::ColModel sample(ColTargetFormat f){col::ColModel m{};m.model_name="fixture";m.model_id=42;m.format=f;m.bounds_min={-1,-1,-1};m.bounds_max={1,1,1};m.bounds_center={0,0,0};m.bounds_radius=2;
+col::ColModel sample(ColTargetFormat f){col::ColModel m{};m.model_name="fixture";m.model_id=42;m.format=f;m.bounds_min={-1,-1,-1};m.bounds_max={2,2,2};m.bounds_center={0,0,0};m.bounds_radius=3;
 m.vertices={{0,0,0},{1.5,0,0},{0,1.25,0.5}};m.faces={{0,1,2,{1,0,0,0}}};m.spheres.push_back({{0,0,0},0.5f,{2,0,0,0}});m.boxes.push_back({{-1,-1,-1},{1,1,1},{3,0,0,0}});return m;}
 void roundtrip(ColTargetFormat f){auto m=sample(f);col::ColWriteConfig c{};c.target_format=f;auto w=col::write_col_model(m,c);assert(w.ok);auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());assert(r.ok);assert(r.model.vertices.size()==m.vertices.size());assert(r.model.faces.size()==1);assert(r.model.spheres.size()==1);assert(r.model.boxes.size()==1);assert(std::fabs(r.model.vertices[1].x-1.5)<1e-9);}
 void quant(){auto q=col::evaluate_vertex_quantization({{0.001,0.002,0.003}},0.02);assert(q.within_range&&q.within_tolerance);assert(q.max_error_eq>0);auto bad=col::evaluate_vertex_quantization({{300,0,0}},0.02);assert(!bad.within_range&&bad.overflow_vertex_count==1);}
