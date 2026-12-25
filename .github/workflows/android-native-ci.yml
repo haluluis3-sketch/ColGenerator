@@ -45,11 +45,7 @@ jobs:
       - name: Set up Android SDK, NDK, and CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;27.1.12297006
-            cmake;3.22.1
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
 
       - name: Run core-model unit tests
         run: gradle :core-model:testDebugUnitTest --stacktrace
