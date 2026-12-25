@@ -55,6 +55,7 @@ struct BoundaryLoop {
     double area = 0.0;
     double span_u = 0.0;
     double span_v = 0.0;
+    double min_clearance = 0.0;
 };
 
 void add_error(
@@ -139,6 +140,31 @@ double distance2(const Vec2& a, const Vec2& b) noexcept {
     const double dy = a.y - b.y;
     return dx * dx + dy * dy;
 }
+
+double minimum_polygon_width(const std::vector<Vec2>& polygon) noexcept {
+    if (polygon.size() < 3u) return 0.0;
+    double minimum_width = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const Vec2& a = polygon[i];
+        const Vec2& b = polygon[(i + 1u) % polygon.size()];
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double edge_length = std::sqrt(dx * dx + dy * dy);
+        if (edge_length <= kGeometryEpsilon) continue;
+        const double nx = -dy / edge_length;
+        const double ny = dx / edge_length;
+        double min_projection = std::numeric_limits<double>::infinity();
+        double max_projection = -std::numeric_limits<double>::infinity();
+        for (const auto& point : polygon) {
+            const double projection = point.x * nx + point.y * ny;
+            min_projection = std::min(min_projection, projection);
+            max_projection = std::max(max_projection, projection);
+        }
+        minimum_width = std::min(minimum_width, max_projection - min_projection);
+    }
+    return std::isfinite(minimum_width) ? minimum_width : 0.0;
+}
+
 
 PlaneFrame make_plane_frame(const std::vector<Vec3d>& points,
                             const Vec3d& normal_hint = {}) {
@@ -408,7 +434,8 @@ bool build_boundary_loop(const std::vector<std::uint32_t>& ordered_indices,
     };
     loop.centroid = add(loop.frame.origin,
         add(multiply(loop.frame.u, centroid2.x), multiply(loop.frame.v, centroid2.y)));
-    return finite(loop.centroid);
+    loop.min_clearance = minimum_polygon_width(loop.polygon);
+    return finite(loop.centroid) && loop.min_clearance > kGeometryEpsilon;
 }
 
 bool loop_is_nested_inside(const BoundaryLoop& child,
@@ -761,7 +788,7 @@ StructuralAnalysisResult analyze_structural_geometry(
         if ((nesting_depth % 2u) == 0u) continue;
 
         const auto& loop = loops[i];
-        const double clearance = std::min(loop.span_u, loop.span_v);
+        const double clearance = loop.min_clearance;
         if (clearance < config.min_opening_clearance) continue;
 
         NegativeSpaceFeature feature{};
@@ -798,6 +825,12 @@ StructuralAnalysisResult analyze_structural_geometry(
             feature.uncertainty_note =
                 "A vertical aperture matches the configured doorway dimensions; "
                 "its functional use is not proven by geometry alone.";
+        } else if (std::fabs(feature.plane_normal.z) >= 0.8) {
+            feature.kind = NegativeSpaceKind::StructuralCavityCandidate;
+            feature.inference_confidence = 0.40;
+            feature.uncertainty_note =
+                "A horizontal aperture may be a shaft, floor opening, or cavity boundary; "
+                "depth and functional role are not established by this loop alone.";
         } else {
             feature.kind = NegativeSpaceKind::UnknownOpening;
             feature.inference_confidence = 0.35;
@@ -881,6 +914,39 @@ StructuralAnalysisResult analyze_structural_geometry(
                 return a.min_clearance < b.min_clearance;
             return a.boundary_edge_count < b.boundary_edge_count;
         });
+
+    // Two similar, aligned apertures on parallel planes are a tunnel-passage
+    // candidate. This remains inference: intervening free volume is not proven.
+    for (std::size_t i = 0; i < features.size(); ++i) {
+        for (std::size_t j = i + 1u; j < features.size(); ++j) {
+            const auto& a = features[i];
+            const auto& b = features[j];
+            if (std::fabs(dot(a.plane_normal, b.plane_normal)) < 0.98) continue;
+            const Vec3d delta = subtract(b.centroid, a.centroid);
+            const double axial = std::fabs(dot(delta, a.plane_normal));
+            const Vec3d lateral = subtract(delta,
+                multiply(a.plane_normal, dot(delta, a.plane_normal)));
+            const double lateral_distance = length(lateral);
+            const double width_scale = std::max(a.min_clearance, b.min_clearance);
+            const double width_difference = std::fabs(a.min_clearance - b.min_clearance);
+            const double alignment_tolerance = std::max(0.15, width_scale * 0.15);
+            const bool similar_spans =
+                width_difference <= alignment_tolerance &&
+                std::fabs(a.span_z - b.span_z) <=
+                    std::max(0.25, std::max(a.span_z, b.span_z) * 0.15);
+            if (axial >= config.underpass_min_span &&
+                lateral_distance <= alignment_tolerance && similar_spans) {
+                features[i].kind = NegativeSpaceKind::TunnelPassageCandidate;
+                features[j].kind = NegativeSpaceKind::TunnelPassageCandidate;
+                features[i].inference_confidence = 0.50;
+                features[j].inference_confidence = 0.50;
+                features[i].uncertainty_note =
+                    "Aligned aperture pair on separated parallel planes suggests a tunnel passage; "
+                    "continuity and traversable volume between portals are not verified.";
+                features[j].uncertainty_note = features[i].uncertainty_note;
+            }
+        }
+    }
 
     for (std::size_t i = 0; i < features.size(); ++i) {
         features[i].feature_id = make_feature_id(i + 1u);
