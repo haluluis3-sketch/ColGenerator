@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/jni-lib" "${RUNNER_TEMP}/jni-classes"
-          c++ -std=c++20 -O2 -fPIC -shared -Wall -Wextra -Wpedantic \
+          c++ -std=c++20 -O2 -fPIC -shared -Wall -Wextra -Wpedantic -DCOLGEN_JNI_HOST_TESTING \
             -I"${JAVA_HOME}/include" \
             -I"${JAVA_HOME}/include/linux" \
             -Inative-engine/include \
