@@ -15,6 +15,20 @@ The `foundation/bootstrap` branch contains the native geometry pipeline through 
 
 **Runtime status:** `ENGINE_VERIFIED` is intentionally withheld. The APK was assembled, but the app and generated COL files have not been validated in GTA San Andreas Android on the target device/runtime.
 
+## M1.1.2 — Kotlin/JNI ARM64 verification
+
+The `m1/jni-arm64-verification` branch adds a JNI payload-inspection contract. Kotlin sends a byte array to C++, C++ returns the byte count, FNV-1a 32-bit checksum, and unsigned boundary bytes, and Kotlin independently recomputes and validates every returned field before exposing a successful result.
+
+The Android instrumentation suite covers contract-version lookup, canonical-contract probing, empty and null inputs, unsigned byte values, a 256 KiB payload, JVM rejection of a mismatched JNI argument type, concurrent calls, Activity background/foreground transitions, and Activity recreation.
+
+CI now builds and inspects the `arm64-v8a` shared library and runs the instrumentation suite on an ARM64 Android emulator. This verifies the ARM64 emulator execution path; it is not a substitute for a physical-device run on the intended Android handset, nor does it establish GTA San Andreas runtime compatibility. Keep `ENGINE_VERIFIED` withheld until physical-device and target-runtime evidence is recorded.
+
+Run Android instrumentation tests on a connected device or emulator with:
+
+```sh
+gradle :app:connectedDebugAndroidTest
+```
+
 ## Structural-analysis behavior and limits
 
 M06 treats detected apertures as protected negative-space constraints. The analyzer reports geometric facts separately from functional inferences. Doorway, bridge-underpass, tunnel-passage, and structural-cavity labels are candidates only; confidence and uncertainty notes remain attached to each feature.
