@@ -24,6 +24,21 @@ struct FrameNode {
     std::uint32_t first_non_finite_bits = 0U;
 };
 
+enum class SourcePluginDecodeState : std::uint8_t {
+    Opaque = 0,
+    Decoded = 1,
+    RecognizedUnsupported = 2
+};
+
+struct SourcePluginRef {
+    std::uint32_t geometry_index = 0;
+    std::uint32_t plugin_id = 0;
+    std::uint64_t source_chunk_offset = 0;
+    std::uint32_t payload_size = 0;
+    SourcePluginDecodeState decode_state = SourcePluginDecodeState::Opaque;
+    std::string payload_sha256;
+};
+
 struct GeometryRef {
     std::uint32_t geometry_index = 0;
     std::uint32_t first_vertex = 0;
@@ -31,6 +46,8 @@ struct GeometryRef {
     std::uint32_t first_triangle = 0;
     std::uint32_t triangle_count = 0;
     std::uint32_t source_chunk_offset = 0;
+    std::uint32_t first_source_plugin = 0;
+    std::uint32_t source_plugin_count = 0;
     std::uint32_t renderware_flags = 0;
     std::uint32_t first_uv_set = 0;
     std::uint32_t first_color_byte = 0;
@@ -144,6 +161,7 @@ struct CanonicalGeometry {
 
     std::vector<FrameNode> frames;
     std::vector<GeometryRef> geometries;
+    std::vector<SourcePluginRef> source_plugins;
     std::vector<AtomicRef> atomics;
     std::vector<MaterialRef> materials;
     std::vector<std::uint32_t> material_slot_to_definition;
