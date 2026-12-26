@@ -3,6 +3,7 @@
 #include "colgen/col_codec.hpp"
 #include "colgen/geometry_lifecycle.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
