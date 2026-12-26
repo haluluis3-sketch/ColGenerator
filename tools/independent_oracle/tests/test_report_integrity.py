@@ -77,6 +77,16 @@ class FloatComparisonTests(unittest.TestCase):
         diff.exact("DIFF", "$.value", 1, 1.0, "exact scalar differs")
         self.assertEqual("MISMATCH", diff.field_coverage[-1]["status"])
 
+    def test_numeric_length_mismatch_does_not_hide_overlapping_value_mismatches(self):
+        diff = compare.Differential()
+        diff.numbers("DIFF", "$.coords", [1.0, 2.0, 3.0], [9.0, 2.0],
+                     "coordinate mismatch", 1e-6)
+        stats = diff.numerical_statistics["$.coords"]
+        self.assertEqual(2, stats["mismatch_count"])
+        self.assertEqual("$.coords.length", stats["first_mismatch"]["path"])
+        self.assertEqual(["$.coords.length", "$.coords[0]"],
+                         [item["path"] for item in diff.differences])
+
     def test_numeric_statistics_retain_all_mismatches(self):
         diff = compare.Differential()
         diff.numbers("DIFF", "$.coords", [0.0, 2.0, 3.0], [0.0, 2.5, 4.0], "coordinate mismatch", 1e-6)

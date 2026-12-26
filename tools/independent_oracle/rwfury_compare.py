@@ -155,11 +155,7 @@ class Differential:
         if len(left) != len(right):
             stats["mismatch_count"] = abs(len(left) - len(right))
             stats["first_mismatch"] = {"path": path + ".length", "left": len(left), "right": len(right)}
-            self.numerical_statistics[path] = stats
-            self.field_coverage.append({"path": path, "status": "MISMATCH", "mandatory": True,
-                                        "comparison": "tolerant_numeric"})
             self.mismatch(code, path + ".length", len(left), len(right), message + " (length differs)")
-            return
         squared_error = 0.0
         finite_count = 0
         for index, (a, b) in enumerate(zip(left, right)):
