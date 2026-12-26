@@ -158,6 +158,7 @@ struct ShapeMetrics {
     double aspect_ratio = std::numeric_limits<double>::infinity();
     double sphericity = 0.0;
     bool closed = false;
+    bool convex = false;
 };
 
 ShapeMetrics measure_component(const CanonicalGeometry& g,
@@ -182,6 +183,75 @@ ShapeMetrics measure_component(const CanonicalGeometry& g,
     }
     m.closed = closed_consistently_oriented(g, component);
     if (m.closed) m.volume = std::fabs(signed_volume_x6) / 6.0;
+
+    // A watertight, high-fill mesh can still be concave. Replacing such a
+    // component with its AABB would seal notches/cavities and change the
+    // walkable/blocked volume. Prove convexity by checking every source vertex
+    // against every oriented face half-space. If the test would be too costly,
+    // conservatively leave the component on the exact triangle-mesh path.
+    if (m.closed && !component.triangles.empty()) {
+        std::vector<std::uint32_t> component_vertices;
+        component_vertices.reserve(component.triangles.size() * 3U);
+        for (const auto triangle_index : component.triangles) {
+            const auto& triangle = g.triangles[triangle_index];
+            component_vertices.push_back(triangle.i0);
+            component_vertices.push_back(triangle.i1);
+            component_vertices.push_back(triangle.i2);
+        }
+        std::sort(component_vertices.begin(), component_vertices.end());
+        component_vertices.erase(
+            std::unique(component_vertices.begin(), component_vertices.end()),
+            component_vertices.end());
+
+        constexpr std::size_t kMaxConvexityPlaneTests = 10'000'000U;
+        const bool bounded_cost = !component_vertices.empty() &&
+            component.triangles.size() <=
+                kMaxConvexityPlaneTests / component_vertices.size();
+        if (bounded_cost) {
+            const double scale = std::max({m.dx, m.dy, m.dz, 1.0});
+            const double plane_tolerance = scale * 1e-7;
+            bool all_vertices_on_or_inside_positive_winding =
+                true;
+            bool all_vertices_on_or_inside_negative_winding =
+                true;
+            for (const auto triangle_index : component.triangles) {
+                const auto& triangle = g.triangles[triangle_index];
+                const Vec3d& a = g.vertices[triangle.i0];
+                const Vec3d& b = g.vertices[triangle.i1];
+                const Vec3d& d = g.vertices[triangle.i2];
+                const Vec3d normal = cross(subtract(b, a), subtract(d, a));
+                const double normal_length = length(normal);
+                if (!std::isfinite(normal_length) ||
+                    normal_length <= kGeometryEpsilon) {
+                    all_vertices_on_or_inside_positive_winding = false;
+                    all_vertices_on_or_inside_negative_winding = false;
+                    break;
+                }
+                const Vec3d unit_normal{
+                    normal.x / normal_length,
+                    normal.y / normal_length,
+                    normal.z / normal_length
+                };
+                for (const std::uint32_t vertex_index : component_vertices) {
+                    const double signed_distance = dot(
+                        unit_normal, subtract(g.vertices[vertex_index], a));
+                    if (!std::isfinite(signed_distance)) {
+                        all_vertices_on_or_inside_positive_winding = false;
+                        all_vertices_on_or_inside_negative_winding = false;
+                        break;
+                    }
+                    if (signed_distance > plane_tolerance)
+                        all_vertices_on_or_inside_positive_winding = false;
+                    if (signed_distance < -plane_tolerance)
+                        all_vertices_on_or_inside_negative_winding = false;
+                }
+                if (!all_vertices_on_or_inside_positive_winding &&
+                    !all_vertices_on_or_inside_negative_winding) break;
+            }
+            m.convex = all_vertices_on_or_inside_positive_winding ||
+                       all_vertices_on_or_inside_negative_winding;
+        }
+    }
 
     const double aabb_volume = m.dx * m.dy * m.dz;
     if (m.closed && aabb_volume > kGeometryEpsilon) {
@@ -415,9 +485,11 @@ BasicCollisionResult generate_basic_collision(
         }
 
         const bool can_sphere = config.allow_sphere_primitives && metrics.closed &&
+            metrics.convex &&
             metrics.aspect_ratio <= config.sphere_aspect_ratio_max &&
             metrics.sphericity >= 0.80;
         const bool can_box = config.allow_box_primitives && metrics.closed &&
+            metrics.convex &&
             metrics.dx > kGeometryEpsilon && metrics.dy > kGeometryEpsilon &&
             metrics.dz > kGeometryEpsilon &&
             metrics.fill_ratio >= config.box_volume_fill_min;
