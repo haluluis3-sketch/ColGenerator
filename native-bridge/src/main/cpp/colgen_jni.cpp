@@ -1,6 +1,7 @@
 #include <jni.h>
 
 #include <cstdint>
+#include <limits>
 #include <exception>
 #include <new>
 #include <stdexcept>
@@ -8,6 +9,8 @@
 #include <vector>
 
 #include "colgen/canonical_geometry.hpp"
+#include "colgen/geometry_reconstruction.hpp"
+#include "colgen/structural_analysis.hpp"
 #include "colgen/status_and_error.hpp"
 #include "colgen/types.hpp"
 
@@ -71,35 +74,144 @@ Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeGetContractVersion(
     return env->NewStringUTF("colgen-contract-v0.1.0");
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeProbeCanonicalContract(
+JNIEXPORT jdoubleArray JNICALL
+Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeAnalyzeGeometry(
     JNIEnv* env,
     jobject /* thiz */,
-    jstring j_model_name
+    jstring j_model_name,
+    jdoubleArray j_vertices,
+    jintArray j_triangle_indices
 ) {
-    if (env == nullptr || j_model_name == nullptr) {
-        return JNI_FALSE;
+    if (env == nullptr) {
+        return nullptr;
+    }
+    if (j_model_name == nullptr || j_vertices == nullptr || j_triangle_indices == nullptr) {
+        throwJavaException(env, "java/lang/IllegalArgumentException",
+                           "Geometry name, vertices, and triangle indices must not be null.");
+        return nullptr;
     }
 
     ScopedUtfChars model_name_chars(env, j_model_name);
     if (model_name_chars.get() == nullptr || env->ExceptionCheck()) {
-        return JNI_FALSE;
+        return nullptr;
+    }
+    if (model_name_chars.get()[0] == '\\0') {
+        throwJavaException(env, "java/lang/IllegalArgumentException", "Geometry model name must not be blank.");
+        return nullptr;
     }
 
     try {
-        colgen::CanonicalGeometry geometry;
-        geometry.model_name = model_name_chars.get();
-        geometry.geometry_kind = colgen::GeometryKind::IncompleteGeometry;
-        geometry.validation_status = colgen::ValidationStatus::Unsupported;
-        geometry.validation_level = colgen::ValidationLevel::L1_BinaryIntegrity;
+        const jsize vertex_value_count = env->GetArrayLength(j_vertices);
+        const jsize index_count = env->GetArrayLength(j_triangle_indices);
+        if (env->ExceptionCheck()) return nullptr;
 
-        return geometry.model_name.empty() ? JNI_FALSE : JNI_TRUE;
+        if (vertex_value_count % 3 != 0 || index_count % 3 != 0) {
+            throwJavaException(env, "java/lang/IllegalArgumentException",
+                               "Vertex and triangle arrays must contain complete XYZ and index triples.");
+            return nullptr;
+        }
+        if (vertex_value_count > 3'000'000 || index_count > 6'000'000) {
+            throwJavaException(env, "java/lang/IllegalArgumentException",
+                               "Geometry input exceeds the JNI safety limits.");
+            return nullptr;
+        }
+
+        std::vector<jdouble> coordinates(static_cast<std::size_t>(vertex_value_count));
+        std::vector<jint> indices(static_cast<std::size_t>(index_count));
+        if (vertex_value_count > 0) {
+            env->GetDoubleArrayRegion(j_vertices, 0, vertex_value_count, coordinates.data());
+            if (env->ExceptionCheck()) return nullptr;
+        }
+        if (index_count > 0) {
+            env->GetIntArrayRegion(j_triangle_indices, 0, index_count, indices.data());
+            if (env->ExceptionCheck()) return nullptr;
+        }
+
+        colgen::CanonicalGeometry input{};
+        input.model_name = model_name_chars.get();
+        input.geometry_kind = colgen::GeometryKind::StandardGeometry;
+        input.vertices.reserve(coordinates.size() / 3);
+        for (std::size_t i = 0; i < coordinates.size(); i += 3) {
+            input.vertices.push_back({coordinates[i], coordinates[i + 1], coordinates[i + 2]});
+        }
+        input.triangles.reserve(indices.size() / 3);
+        for (std::size_t i = 0; i < indices.size(); i += 3) {
+            if (indices[i] < 0 || indices[i + 1] < 0 || indices[i + 2] < 0) {
+                throwJavaException(env, "java/lang/IllegalArgumentException",
+                                   "Triangle indices must be non-negative.");
+                return nullptr;
+            }
+            input.triangles.push_back({
+                static_cast<std::uint32_t>(indices[i]),
+                static_cast<std::uint32_t>(indices[i + 1]),
+                static_cast<std::uint32_t>(indices[i + 2])
+            });
+        }
+
+        const auto reconstruction = colgen::geom::reconstruct_geometry(input);
+        colgen::spatial::StructuralAnalysisResult structural{};
+        if (reconstruction.reconstructed_ok) {
+            structural = colgen::spatial::analyze_structural_geometry(reconstruction.geometry);
+        }
+
+        constexpr jsize result_size = 27;
+        const auto& bounds = reconstruction.geometry.bounds_aabb;
+        double min_clearance = -1.0;
+        double max_clearance = -1.0;
+        for (const auto& opening : structural.protected_regions) {
+            if (min_clearance < 0.0 || opening.min_clearance < min_clearance) {
+                min_clearance = opening.min_clearance;
+            }
+            if (max_clearance < 0.0 || opening.min_clearance > max_clearance) {
+                max_clearance = opening.min_clearance;
+            }
+        }
+
+        const double result_values[result_size] = {
+            1.0, // result schema version
+            static_cast<double>(coordinates.size() / 3),
+            static_cast<double>(indices.size() / 3),
+            static_cast<double>(reconstruction.geometry.vertices.size()),
+            static_cast<double>(reconstruction.valid_triangle_count),
+            static_cast<double>(reconstruction.invalid_index_triangle_count),
+            static_cast<double>(reconstruction.degenerate_triangle_count),
+            static_cast<double>(reconstruction.zero_area_triangle_count),
+            static_cast<double>(reconstruction.duplicate_vertex_count),
+            static_cast<double>(reconstruction.boundary_edge_count),
+            static_cast<double>(reconstruction.non_manifold_edge_count),
+            static_cast<double>(reconstruction.geometry.topology.connected_component_count),
+            static_cast<double>(structural.protected_regions.size()),
+            static_cast<double>(reconstruction.diagnostics.status),
+            static_cast<double>(reconstruction.diagnostics.level),
+            reconstruction.reconstructed_ok && structural.ok ? 1.0 : 0.0,
+            static_cast<double>(structural.diagnostics.status),
+            bounds.valid ? 1.0 : 0.0,
+            bounds.valid ? bounds.min.x : 0.0,
+            bounds.valid ? bounds.min.y : 0.0,
+            bounds.valid ? bounds.min.z : 0.0,
+            bounds.valid ? bounds.max.x : 0.0,
+            bounds.valid ? bounds.max.y : 0.0,
+            bounds.valid ? bounds.max.z : 0.0,
+            min_clearance,
+            max_clearance,
+            static_cast<double>(reconstruction.diagnostics.errors.size() +
+                                structural.diagnostics.errors.size())
+        };
+
+        jdoubleArray result = env->NewDoubleArray(result_size);
+        if (result == nullptr || env->ExceptionCheck()) return nullptr;
+        env->SetDoubleArrayRegion(result, 0, result_size, result_values);
+        if (env->ExceptionCheck()) return nullptr;
+        return result;
+    } catch (const std::bad_alloc&) {
+        throwJavaException(env, "java/lang/OutOfMemoryError", "Unable to allocate native geometry buffers.");
+        return nullptr;
     } catch (const std::exception& error) {
         throwJavaException(env, "java/lang/IllegalStateException", error.what());
-        return JNI_FALSE;
+        return nullptr;
     } catch (...) {
-        throwJavaException(env, "java/lang/IllegalStateException", "Unknown native contract probe failure.");
-        return JNI_FALSE;
+        throwJavaException(env, "java/lang/IllegalStateException", "Unknown native geometry analysis failure.");
+        return nullptr;
     }
 }
 
