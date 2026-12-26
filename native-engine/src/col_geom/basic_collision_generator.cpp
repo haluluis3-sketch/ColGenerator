@@ -211,14 +211,11 @@ void append_mesh_faces(const CanonicalGeometry& g, const ComponentBucket& compon
             remap[index] = static_cast<std::uint32_t>(model.vertices.size());
             model.vertices.push_back(g.vertices[index]);
         }
-        const auto material = ti < g.triangle_material_indices.size()
-            ? g.triangle_material_indices[ti] : config.default_surface_material;
-        const auto mat8 = static_cast<std::uint8_t>(std::min<std::uint32_t>(material, 255u));
-        if (material > 255u) {
-            add_error(result.diagnostics, "WARN_COLGEN_MATERIAL_CLAMPED",
-                "A triangle material index exceeded the COL surface byte range",
-                ErrorSeverity::Warning, "Map source materials to COL surface IDs before export");
-        }
+        const std::uint32_t renderware_material = ti < g.triangle_material_indices.size()
+            ? g.triangle_material_indices[ti] : 0U;
+        const auto physical_surface = resolve_gta_physical_surface(
+            renderware_material, config.surface_classification);
+        const auto mat8 = static_cast<std::uint8_t>(physical_surface);
         model.faces.push_back({
             static_cast<std::uint16_t>(remap[tri.i0]),
             static_cast<std::uint16_t>(remap[tri.i1]),
@@ -267,6 +264,14 @@ BasicCollisionResult generate_basic_collision(
             ErrorSeverity::Error, "Re-run reconstruction and preserve aligned triangle metadata");
         return result;
     }
+    std::string surface_config_error;
+    if (!validate_surface_classification_config(config.surface_classification, &surface_config_error)) {
+        add_error(result.diagnostics, "ERR_COLGEN_SURFACE_CLASSIFICATION",
+            surface_config_error, ErrorSeverity::Error,
+            "Use unique RenderWare material keys and valid GTA SA surfinfo.dat IDs.");
+        return result;
+    }
+
     if (!std::isfinite(config.box_volume_fill_min) ||
         config.box_volume_fill_min < 0.0 || config.box_volume_fill_min > 1.0 ||
         !std::isfinite(config.sphere_aspect_ratio_max) ||
@@ -376,14 +381,14 @@ BasicCollisionResult generate_basic_collision(
             model.spheres.push_back({
                 {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)},
                 static_cast<float>(radius),
-                {config.default_surface_material, 0u, 0u, 0u}
+                {static_cast<std::uint8_t>(config.surface_classification.default_surface), 0u, 0u, 0u}
             });
             ++result.generated_spheres;
         } else if (can_box) {
             model.boxes.push_back({
                 {static_cast<float>(component.bounds.min.x), static_cast<float>(component.bounds.min.y), static_cast<float>(component.bounds.min.z)},
                 {static_cast<float>(component.bounds.max.x), static_cast<float>(component.bounds.max.y), static_cast<float>(component.bounds.max.z)},
-                {config.default_surface_material, 0u, 0u, 0u}
+                {static_cast<std::uint8_t>(config.surface_classification.default_surface), 0u, 0u, 0u}
             });
             ++result.generated_boxes;
         } else if (config.allow_mesh_faces) {
