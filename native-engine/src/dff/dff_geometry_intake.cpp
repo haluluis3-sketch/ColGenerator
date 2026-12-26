@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <tuple>
 #include <utility>
 
 namespace colgen::dff {
@@ -116,6 +117,39 @@ SourceTriangleRef source_triangle(std::uint32_t geometry_index,
         binding.material_slot,
         material_base + binding.material_definition
     };
+}
+
+bool source_topologies_match(const std::vector<MeshTriangle>& struct_triangles,
+                             const std::vector<MaterialBinding>& struct_bindings,
+                             const std::vector<MeshTriangle>& bin_mesh_triangles,
+                             const std::vector<MaterialBinding>& bin_mesh_bindings) {
+    if (struct_triangles.size() != bin_mesh_triangles.size() ||
+        struct_bindings.size() != struct_triangles.size() ||
+        bin_mesh_bindings.size() != bin_mesh_triangles.size()) return false;
+
+    using FaceKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
+    std::vector<FaceKey> struct_faces;
+    std::vector<FaceKey> bin_mesh_faces;
+    struct_faces.reserve(struct_triangles.size());
+    bin_mesh_faces.reserve(bin_mesh_triangles.size());
+
+    for (std::size_t i = 0; i < struct_triangles.size(); ++i) {
+        const auto& triangle = struct_triangles[i];
+        const auto& binding = struct_bindings[i];
+        if (binding.material_slot != triangle.material_index) return false;
+        struct_faces.emplace_back(triangle.indices[0], triangle.indices[1],
+                                  triangle.indices[2], binding.material_definition);
+    }
+    for (std::size_t i = 0; i < bin_mesh_triangles.size(); ++i) {
+        const auto& triangle = bin_mesh_triangles[i];
+        const auto& binding = bin_mesh_bindings[i];
+        if (binding.material_slot != triangle.material_index) return false;
+        bin_mesh_faces.emplace_back(triangle.indices[0], triangle.indices[1],
+                                    triangle.indices[2], binding.material_definition);
+    }
+    std::sort(struct_faces.begin(), struct_faces.end());
+    std::sort(bin_mesh_faces.begin(), bin_mesh_faces.end());
+    return struct_faces == bin_mesh_faces;
 }
 
 bool verify_projection(const DffDocument& document, const CanonicalGeometry& canonical) {
@@ -660,6 +694,16 @@ DffGeometryIntakeResult intake_dff_geometry(
             !append_source_triangles(data.bin_mesh_triangles, geometry.bin_mesh_triangle_material_bindings,
                                      canonical.source_bin_mesh_triangles)) {
             return fail("Source STRUCT/BinMesh triangles do not match decoded material slots or vertex bounds.");
+        }
+        // BinMesh is the material-split render topology and takes precedence
+        // downstream. Never silently trust it if it disagrees with the
+        // independently encoded Geometry STRUCT triangle list.
+        if (data.has_bin_mesh && data.bin_mesh_indices_present &&
+            !source_topologies_match(data.struct_triangles,
+                                     geometry.struct_triangle_material_bindings,
+                                     data.bin_mesh_triangles,
+                                     geometry.bin_mesh_triangle_material_bindings)) {
+            return fail("DFF STRUCT/BinMesh topology parity failed: oriented faces or resolved material definitions differ.");
         }
 
         if (geometry.bin_mesh_split_material_bindings.size() != data.bin_mesh_splits.size()) {
