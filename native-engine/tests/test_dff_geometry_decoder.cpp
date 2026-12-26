@@ -105,11 +105,11 @@ std::vector<std::uint8_t> make_multi_split_bin_mesh() {
 }
 
 
-std::vector<std::uint8_t> make_native_geometry_struct() {
+std::vector<std::uint8_t> make_native_geometry_struct(std::uint8_t native_marker = 1U) {
     std::vector<std::uint8_t> payload;
     append_u16(payload, 0U);
     payload.push_back(0U);
-    payload.push_back(1U);  // Native geometry
+    payload.push_back(native_marker);  // Native geometry marker
     append_u32(payload, 1U);
     append_u32(payload, 3U);
     append_u32(payload, 1U);
@@ -237,9 +237,12 @@ int main() {
     }
 
 
+    std::vector<std::uint8_t> native_extension_payload;
+    append(native_extension_payload, chunk(0x510U, {0x01U, 0x02U, 0x03U, 0x04U}));
+    append(native_extension_payload, chunk(0x50EU, make_native_bin_mesh()));
     std::vector<std::uint8_t> native_geometry_payload;
     append(native_geometry_payload, chunk(1U, make_native_geometry_struct()));
-    append(native_geometry_payload, chunk(3U, chunk(0x50EU, make_native_bin_mesh())));
+    append(native_geometry_payload, chunk(3U, native_extension_payload));
     const auto native_dff = chunk(16U, chunk(15U, native_geometry_payload));
     const auto native_parsed = colgen::dff::parse_dff_chunks(native_dff);
     const auto* native_chunk = find_geometry(native_parsed);
@@ -247,6 +250,9 @@ int main() {
         const auto native_decoded = colgen::dff::decode_geometry(*native_chunk, native_dff);
         ok &= expect(native_decoded.error == colgen::dff::ParseError::UnsupportedNativeGeometry,
                      "native vertex payload must remain explicitly unsupported");
+        ok &= expect(native_decoded.geometry.native_data_plugin_present &&
+                     native_decoded.geometry.native_data_plugin_bytes == 4U,
+                     "Native Data PLG presence and opaque payload size should be retained");
         ok &= expect(native_decoded.geometry.has_bin_mesh &&
                      native_decoded.geometry.bin_mesh_indices_present,
                      "native BinMesh metadata and 16-bit indices should still be decoded");
@@ -259,6 +265,71 @@ int main() {
         }
     } else {
         ok &= expect(false, "native geometry chunk should be present");
+    }
+
+    // Native marker and Native Data PLG must agree; no platform is guessed.
+    std::vector<std::uint8_t> missing_native_plugin_payload;
+    append(missing_native_plugin_payload, chunk(1U, make_native_geometry_struct()));
+    append(missing_native_plugin_payload, chunk(3U, chunk(0x50EU, make_native_bin_mesh())));
+    const auto missing_native_plugin_dff = chunk(16U, chunk(15U, missing_native_plugin_payload));
+    const auto missing_native_plugin_tree = colgen::dff::parse_dff_chunks(missing_native_plugin_dff);
+    const auto* missing_native_plugin_geometry = find_geometry(missing_native_plugin_tree);
+    if (missing_native_plugin_geometry != nullptr) {
+        const auto missing_plugin = colgen::dff::decode_geometry(
+            *missing_native_plugin_geometry, missing_native_plugin_dff);
+        ok &= expect(missing_plugin.error == colgen::dff::ParseError::InvalidNativeDataPlugin,
+                     "native Geometry without Native Data PLG is rejected");
+    } else {
+        ok &= expect(false, "missing Native Data PLG fixture geometry should be present");
+    }
+
+    std::vector<std::uint8_t> unexpected_native_extension;
+    append(unexpected_native_extension, chunk(0x510U, {0x01U, 0x02U}));
+    std::vector<std::uint8_t> unexpected_native_payload;
+    append(unexpected_native_payload, chunk(1U, make_geometry_struct()));
+    append(unexpected_native_payload, chunk(3U, unexpected_native_extension));
+    const auto unexpected_native_dff = chunk(16U, chunk(15U, unexpected_native_payload));
+    const auto unexpected_native_tree = colgen::dff::parse_dff_chunks(unexpected_native_dff);
+    const auto* unexpected_native_geometry = find_geometry(unexpected_native_tree);
+    if (unexpected_native_geometry != nullptr) {
+        const auto unexpected_plugin = colgen::dff::decode_geometry(
+            *unexpected_native_geometry, unexpected_native_dff);
+        ok &= expect(unexpected_plugin.error == colgen::dff::ParseError::InvalidNativeDataPlugin,
+                     "non-native Geometry with Native Data PLG is rejected");
+    } else {
+        ok &= expect(false, "unexpected Native Data PLG fixture geometry should be present");
+    }
+
+    std::vector<std::uint8_t> invalid_native_payload;
+    append(invalid_native_payload, chunk(1U, make_native_geometry_struct(2U)));
+    std::vector<std::uint8_t> invalid_native_extension;
+    append(invalid_native_extension, chunk(0x510U, {0x01U}));
+    append(invalid_native_payload, chunk(3U, invalid_native_extension));
+    const auto invalid_native_dff = chunk(16U, chunk(15U, invalid_native_payload));
+    const auto invalid_native_tree = colgen::dff::parse_dff_chunks(invalid_native_dff);
+    const auto* invalid_native_geometry = find_geometry(invalid_native_tree);
+    if (invalid_native_geometry != nullptr) {
+        const auto invalid_native = colgen::dff::decode_geometry(
+            *invalid_native_geometry, invalid_native_dff);
+        ok &= expect(invalid_native.error == colgen::dff::ParseError::InvalidGeometryStruct,
+                     "native Geometry marker other than zero or one is rejected");
+    } else {
+        ok &= expect(false, "invalid native marker fixture geometry should be present");
+    }
+
+    std::vector<std::uint8_t> trailing_struct = make_geometry_struct();
+    trailing_struct.push_back(0xa5U);
+    std::vector<std::uint8_t> trailing_geometry_payload;
+    append(trailing_geometry_payload, chunk(1U, trailing_struct));
+    const auto trailing_geometry_dff = chunk(16U, chunk(15U, trailing_geometry_payload));
+    const auto trailing_geometry_tree = colgen::dff::parse_dff_chunks(trailing_geometry_dff);
+    const auto* trailing_geometry = find_geometry(trailing_geometry_tree);
+    if (trailing_geometry != nullptr) {
+        const auto trailing_result = colgen::dff::decode_geometry(*trailing_geometry, trailing_geometry_dff);
+        ok &= expect(trailing_result.error == colgen::dff::ParseError::InvalidGeometryStruct,
+                     "non-native Geometry STRUCT trailing byte is rejected");
+    } else {
+        ok &= expect(false, "trailing Geometry STRUCT fixture should be present");
     }
 
     colgen::dff::GeometryLimits tiny_limits;

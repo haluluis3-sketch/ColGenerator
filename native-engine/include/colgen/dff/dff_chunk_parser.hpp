@@ -21,6 +21,7 @@ enum class ParseError {
     InvalidLimits,
     MissingGeometryStruct,
     DuplicateGeometryStruct,
+    InvalidNativeDataPlugin,
     UnsupportedNativeGeometry,
     InvalidGeometryStruct,
     GeometryLimitExceeded,
@@ -86,6 +87,9 @@ struct GeometryData {
     std::uint16_t flags = 0;
     std::uint8_t uv_set_count = 0;
     bool native_geometry = false;
+    bool native_data_plugin_present = false;
+    std::size_t native_data_plugin_offset = 0U;
+    std::uint32_t native_data_plugin_bytes = 0U;
     std::uint32_t triangle_count = 0;
     std::uint32_t vertex_count = 0;
     std::vector<std::uint8_t> vertex_colors_rgba;

@@ -10,6 +10,8 @@ namespace {
 
 constexpr std::uint32_t kChunkExtension = 3;
 constexpr std::uint32_t kChunkTexture = 6;
+constexpr std::uint32_t kChunkTextureNative = 21;
+constexpr std::uint32_t kChunkTextureDictionary = 22;
 constexpr std::uint32_t kChunkMaterial = 7;
 constexpr std::uint32_t kChunkMaterialList = 8;
 constexpr std::uint32_t kChunkFrameList = 14;
@@ -25,6 +27,8 @@ bool is_container(std::uint32_t type) noexcept {
     switch (type) {
         case kChunkExtension:
         case kChunkTexture:
+        case kChunkTextureNative:
+        case kChunkTextureDictionary:
         case kChunkMaterial:
         case kChunkMaterialList:
         case kChunkFrameList:
@@ -155,6 +159,7 @@ namespace {
 
 constexpr std::uint32_t kChunkStruct = 1U;
 constexpr std::uint32_t kChunkBinMesh = 0x50EU;
+constexpr std::uint32_t kChunkNativeData = 0x510U;
 constexpr std::uint16_t kFlagTextured = 0x04U;
 constexpr std::uint16_t kFlagPrelit = 0x08U;
 constexpr std::uint16_t kFlagTextured2 = 0x80U;
@@ -278,7 +283,37 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
                                "GEOMETRY STRUCT header is truncated.");
     }
+    if (native_flag > 1U) {
+        return geometry_failure(ParseError::InvalidGeometryStruct, structure->payload_offset + 3U,
+                               "GEOMETRY native marker must be 0 or 1.");
+    }
     geometry.native_geometry = native_flag != 0U;
+
+    const Chunk* native_data_plugin = nullptr;
+    for (const Chunk& child : geometry_chunk.children) {
+        if (child.type != kChunkExtension) continue;
+        for (const Chunk& plugin : child.children) {
+            if (plugin.type != kChunkNativeData) continue;
+            if (native_data_plugin != nullptr) {
+                return geometry_failure(ParseError::InvalidNativeDataPlugin, plugin.header_offset,
+                                       "GEOMETRY contains multiple Native Data PLG chunks.");
+            }
+            native_data_plugin = &plugin;
+        }
+    }
+    if (geometry.native_geometry != (native_data_plugin != nullptr)) {
+        return geometry_failure(ParseError::InvalidNativeDataPlugin,
+                               native_data_plugin != nullptr ? native_data_plugin->header_offset
+                                                             : structure->header_offset,
+                               geometry.native_geometry
+                                   ? "Native GEOMETRY is missing its Native Data PLG."
+                                   : "Non-native GEOMETRY unexpectedly contains a Native Data PLG.");
+    }
+    if (native_data_plugin != nullptr) {
+        geometry.native_data_plugin_present = true;
+        geometry.native_data_plugin_offset = native_data_plugin->header_offset;
+        geometry.native_data_plugin_bytes = native_data_plugin->length;
+    }
 
     if (geometry.vertex_count > limits.max_vertices ||
         geometry.triangle_count > limits.max_triangles ||
@@ -423,6 +458,11 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
             }
         }
         geometry.morph_targets.push_back(std::move(target));
+    }
+
+    if (cursor.position != cursor.end) {
+        return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                               "GEOMETRY STRUCT contains unconsumed or unsupported payload bytes.");
     }
 
     // BinMesh is a plugin child of the GEOMETRY EXTENSION. Its indices are the
@@ -574,8 +614,9 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
 
     if (geometry.native_geometry) {
         result.error = ParseError::UnsupportedNativeGeometry;
-        result.error_offset = structure->header_offset;
-        result.message = "Native BinMesh metadata is decoded, but platform-native vertex payloads are not implemented.";
+        result.error_offset = native_data_plugin != nullptr ? native_data_plugin->header_offset
+                                                            : structure->header_offset;
+        result.message = "Native Data PLG was identified, but platform-native vertex decoding is not implemented.";
         return result;
     }
     return result;
@@ -595,6 +636,7 @@ const char* to_string(ParseError error) noexcept {
         case ParseError::InvalidLimits: return "InvalidLimits";
         case ParseError::MissingGeometryStruct: return "MissingGeometryStruct";
         case ParseError::DuplicateGeometryStruct: return "DuplicateGeometryStruct";
+        case ParseError::InvalidNativeDataPlugin: return "InvalidNativeDataPlugin";
         case ParseError::UnsupportedNativeGeometry: return "UnsupportedNativeGeometry";
         case ParseError::InvalidGeometryStruct: return "InvalidGeometryStruct";
         case ParseError::GeometryLimitExceeded: return "GeometryLimitExceeded";

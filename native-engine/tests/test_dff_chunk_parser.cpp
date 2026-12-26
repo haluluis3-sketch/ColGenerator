@@ -53,6 +53,34 @@ int main() {
     ok &= expect(parsed.roots[0].children.size() == 2U, "CLUMP children should be exposed");
     ok &= expect(parsed.roots[0].children[0].type == 1U, "STRUCT remains an opaque leaf");
 
+    // TextureNative (0x15) and TextureDictionary (0x16) are nested sections.
+    // Unknown plugin IDs remain opaque; their payload is never guessed as chunks.
+    const auto texture_native = chunk(21U, chunk(1U, {1U, 2U, 3U}));
+    std::vector<std::uint8_t> dictionary_payload;
+    append(dictionary_payload, chunk(1U, {0U, 0U, 0U, 0U}));
+    append(dictionary_payload, texture_native);
+    const auto dictionary = chunk(22U, dictionary_payload);
+    const auto opaque_unknown = chunk(0x7f00U, chunk(1U, {9U, 8U, 7U}));
+    std::vector<std::uint8_t> extension_payload;
+    append(extension_payload, dictionary);
+    append(extension_payload, opaque_unknown);
+    const auto nested = chunk(16U, chunk(3U, extension_payload));
+    const auto nested_parsed = colgen::dff::parse_dff_chunks(nested);
+    ok &= expect(nested_parsed.ok(), "nested TextureDictionary and TextureNative sections parse");
+    if (nested_parsed.ok()) {
+        const auto& extension_node = nested_parsed.roots[0].children[0];
+        ok &= expect(extension_node.children.size() == 2U,
+                     "extension exposes dictionary and unknown plugin child");
+        ok &= expect(extension_node.children[0].type == 22U &&
+                     extension_node.children[0].children.size() == 2U &&
+                     extension_node.children[0].children[1].type == 21U &&
+                     extension_node.children[0].children[1].children.size() == 1U,
+                     "TextureDictionary and TextureNative children are recursively scanned");
+        ok &= expect(extension_node.children[1].type == 0x7f00U &&
+                     extension_node.children[1].children.empty(),
+                     "unknown vendor payload is preserved as an opaque leaf");
+    }
+
     const std::vector<std::uint8_t> empty;
     ok &= expect(colgen::dff::parse_dff_chunks(empty).error ==
                      colgen::dff::ParseError::EmptyInput,
