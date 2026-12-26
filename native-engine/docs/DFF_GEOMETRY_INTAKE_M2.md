@@ -6,11 +6,11 @@
 
 - SHA-256 is computed over the exact original DFF byte span. The source descriptor records that digest, exact byte count, source name, and normalized RenderWare library version.
 - Geometry identity preserves GeometryList index, source chunk offset, local vertex range, selected collision-triangle range, STRUCT-triangle range, BinMesh-triangle range, BinMesh split range, material-definition range, MaterialList slot range, RenderWare flags, UV range, prelight byte range, morph-target sphere, and attribute-presence metadata.
-- Atomic identity preserves every Atomic index, Geometry reference, Frame reference, and Atomic flags. Multiple Atomics may reference the same Geometry without collapsing their identities.
+- Atomic identity preserves every Atomic index, Geometry reference, Frame reference, flags, and the original reserved 32-bit field. Geometry identity also retains morph-target count/presence, BinMesh presence, and whether BinMesh indices were actually present. Multiple Atomics may reference the same Geometry without collapsing their identities.
 - Frame identity preserves FrameList index, parent index, all 3x3 basis components, translation, frame flags, and the exact 12 source float32 bit patterns. This keeps signed zero and non-finite payload identity auditable; the numeric transform projection is checked alongside the retained raw bits. Frame names are deliberately left empty because the current document decoder does not yet decode the GTA Frame extension name plugin; synthetic names are not presented as source names.
 - Position and normal values are copied from the one supported morph target. Missing normals are represented by aligned zero placeholders plus `GeometryRef.has_normals=false`; the absence is not interpreted as real zero-valued source normals.
 - Every decoded UV set and prelight RGBA byte is copied without normalization.
-- Material definitions preserve source Geometry ownership, local definition index, RenderWare flags, RGBA, textured marker, ambient/specular/diffuse coefficients, and alpha-presence metadata. MaterialList slot aliases are retained separately as a slot-to-source-wide-definition map. Each selected triangle also keeps three distinct identities: original MaterialList slot, Geometry-local definition ordinal, and globally unique source material identity. The collision pipeline continues to use the local ordinal as its provisional surface byte; it does not mistake the global source identity for a GTA physical surface classification. The current document decoder does not decode texture/mask names or material extension plugins; those fields are not fabricated.
+- Material definitions preserve source Geometry ownership, local definition index, RenderWare flags, the original reserved word, raw textured marker, RGBA, ambient/specular/diffuse coefficients, and alpha-presence metadata. MaterialList slot aliases are retained separately as a slot-to-source-wide-definition map. Each selected triangle also keeps three distinct identities: original MaterialList slot, Geometry-local definition ordinal, and globally unique source material identity. The collision pipeline continues to use the local ordinal as its provisional surface byte; it does not mistake the global source identity for a GTA physical surface classification. The current document decoder does not decode texture/mask names or material extension plugins; those fields are not fabricated.
 - Both original STRUCT triangle records and decoded BinMesh triangle records are retained with Geometry-local vertex indices, original material slots, and canonical material-definition identity.
 - Original BinMesh split boundaries, face type, declared/index counts, material slot/definition, and exact index stream are retained.
 - A separate selected collision topology is projected: BinMesh is authoritative when an index-bearing BinMesh payload exists; otherwise STRUCT triangles are selected. Selected indices are rebased only into the concatenated immutable source vertex array. Original source-local indices remain available in the source-topology arrays.
@@ -24,11 +24,11 @@ Before creating M1 `SourceGeometry`, intake runs a deterministic parity check be
 
 - every Frame basis/translation component, parent, flags, and exact source float32 bit pattern;
 - every Geometry's vertex, normal, UV, prelight, morph-sphere, and source-flag data;
-- every Material definition and MaterialList slot alias;
+- every Material definition, reserved/raw marker fields, and MaterialList slot alias;
 - every STRUCT and BinMesh triangle, original material slot, Geometry-local material ordinal, and canonical source material identity;
 - every BinMesh split and raw index;
 - the selected collision topology;
-- every Atomic's index, Frame/Geometry reference, and flags.
+- every Atomic's index, Frame/Geometry reference, flags, and reserved field.
 
 Any mismatch returns an intake error. The M1 content fingerprint includes all of these retained source fields, so later WorkingGeometry changes cannot silently erase source identity.
 
@@ -49,7 +49,7 @@ Any mismatch returns an intake error. The M1 content fingerprint includes all of
 - BinMesh precedence in the selected collision projection;
 - BinMesh split boundaries and raw indices;
 - material properties, slot aliases, and source-wide material identities;
-- Frame matrix, parent, and flags without transforming source vertices;
+- Frame matrix, parent, flags, and exact float32 bit patterns without transforming source vertices;
 - a valid no-normal Geometry representation;
 - malformed input rejection.
 
