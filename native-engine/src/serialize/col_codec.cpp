@@ -11,6 +11,9 @@ namespace {
 constexpr std::size_t kName=20, kBase=32, kBounds=40, kTable=72;
 constexpr std::size_t kCol2TableBytes=36, kCol3TableBytes=48;
 constexpr std::size_t kMaxRecords=1000000;
+constexpr std::uint32_t kColFlagNotEmpty=2u;
+constexpr std::uint32_t kColFlagFaceGroups=8u;
+constexpr std::uint32_t kColFlagShadowMesh=16u;
 void error(DiagnosticLog& d,const char* id,const std::string& why,ErrorSeverity sev=ErrorSeverity::Error) {
  d.errors.push_back({id,"08. COL Serialization Engine",why,sev,"Reject malformed data; correct source geometry or binary layout."});
 }
@@ -20,6 +23,7 @@ template<class T> void put(std::vector<std::uint8_t>& b,T v) {
  for(std::size_t i=0;i<sizeof(T);++i) b.push_back(static_cast<std::uint8_t>((x>>(i*8))&0xffu));
 }
 void putf(std::vector<std::uint8_t>& b,float v) { std::uint32_t x; std::memcpy(&x,&v,4); put(b,x); }
+void patch16(std::vector<std::uint8_t>& b,std::size_t p,std::uint16_t v) { for(int i=0;i<2;++i)b[p+i]=static_cast<std::uint8_t>((v>>(i*8))&255u); }
 void patch32(std::vector<std::uint8_t>& b,std::size_t p,std::uint32_t v) { for(int i=0;i<4;++i)b[p+i]=static_cast<std::uint8_t>((v>>(i*8))&255u); }
 template<class T> bool get(const std::uint8_t* b,std::size_t n,std::size_t p,T& v) {
  if(!b||p>n||n-p<sizeof(T))return false;
@@ -67,6 +71,18 @@ bool section_ok(std::uint32_t off,std::uint32_t count,std::size_t stride,std::si
  if(a>end||bytes>end-a)return false;
  abs=static_cast<std::size_t>(a);return true;
 }
+bool infer_packed_vertex_count(std::size_t begin,std::size_t end,std::size_t& count) {
+ if(begin==0||end<begin)return false;
+ const std::size_t span=end-begin;
+ for(std::size_t padding=0;padding<=2;padding+=2) {
+  if(span<padding||(span-padding)%6u!=0u)continue;
+  const std::size_t candidate=(span-padding)/6u;
+  if(candidate>65535u)continue;
+  const std::size_t expected_padding=((candidate*6u)%4u)==0u?0u:2u;
+  if(padding==expected_padding){count=candidate;return true;}
+ }
+ return false;
+}
 void put_faces(std::vector<std::uint8_t>& b,const std::vector<ColFace>& fs) {
  for(const auto& f:fs){put(b,f.a);put(b,f.b);put(b,f.c);b.push_back(f.surface.material);b.push_back(f.surface.light);}
 }
@@ -95,6 +111,12 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
     !valid_indices(m.vertices,m.faces)||!valid_indices(m.shadow_vertices,m.shadow_faces)){
   error(r.diagnostics,"ERR_COL_MODEL_INVALID","Invalid bounds, non-finite coordinates, primitive limit, or face index.");return r;
  }
+ if(m.spheres.size()>std::numeric_limits<std::uint16_t>::max()||m.boxes.size()>std::numeric_limits<std::uint16_t>::max()){
+  error(r.diagnostics,"ERR_COL_PRIMITIVE_COUNT","COL sphere and box counts are limited by their 16-bit header fields.");return r;
+ }
+ if(m.vertices.empty()!=m.faces.empty()){
+  error(r.diagnostics,"ERR_COL_VERTEX_FACE_PAIR","The COL body has no standalone vertex count; main collision vertices and faces must either both be present or both be empty.");return r;
+ }
  for(const auto& v:m.vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","A vertex lies outside the declared AABB or bounding sphere.");return r;}
  for(const auto& v:m.shadow_vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS","A shadow vertex lies outside the declared bounds.");return r;}
  for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
@@ -108,8 +130,7 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
   if(!q.within_range||!q.within_tolerance){error(r.diagnostics,"ERR_COL_SHADOW_QUANT","Shadow vertex quantization failed.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
  }
  const bool v3=c.target_format!=ColTargetFormat::Col2;
- const std::size_t table_bytes=v3?kCol3TableBytes:kCol2TableBytes, table=m.model_name.size();
- (void)table;
+ const std::size_t table_bytes=v3?kCol3TableBytes:kCol2TableBytes;
  std::vector<std::uint8_t> b;b.reserve(120+m.spheres.size()*20+m.boxes.size()*28+m.vertices.size()*6+m.faces.size()*8);
  const char* magic=c.target_format==ColTargetFormat::Col2?"COL2":(c4?"COL4":"COL3");
  b.insert(b.end(),magic,magic+4);put<std::uint32_t>(b,0);
@@ -129,9 +150,14 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  if(v3&&!m.shadow_vertices.empty()){svo=rel(b.size());for(const auto& v:m.shadow_vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y);encode(v.z,z);put(b,x);put(b,y);put(b,z);}while(b.size()%4)b.push_back(0);sfo=m.shadow_faces.empty()?0u:rel(b.size());put_faces(b,m.shadow_faces);}
  if(b.size()>std::numeric_limits<std::uint32_t>::max()+std::size_t(8)){error(r.diagnostics,"ERR_COL_SIZE_LIMIT","COL buffer exceeds 32-bit size field.");return r;}
  patch32(b,4,static_cast<std::uint32_t>(b.size()-8));
- patch32(b,t,static_cast<std::uint32_t>(m.spheres.size()));patch32(b,t+4,static_cast<std::uint32_t>(m.boxes.size()));
- patch32(b,t+8,static_cast<std::uint32_t>(m.faces.size()));patch32(b,t+12,static_cast<std::uint32_t>(m.vertices.size()));
- patch32(b,t+16,so);patch32(b,t+20,bo);patch32(b,t+24,0);patch32(b,t+28,vo);patch32(b,t+32,fo);
+ const std::uint32_t flags=(m.spheres.empty()&&m.boxes.empty()&&m.faces.empty()?0u:kColFlagNotEmpty)|
+     (m.shadow_faces.empty()?0u:kColFlagShadowMesh);
+ patch16(b,t,static_cast<std::uint16_t>(m.spheres.size()));
+ patch16(b,t+2,static_cast<std::uint16_t>(m.boxes.size()));
+ patch32(b,t+4,static_cast<std::uint32_t>(m.faces.size()));
+ patch32(b,t+8,flags);
+ patch32(b,t+12,so);patch32(b,t+16,bo);patch32(b,t+20,0u);
+ patch32(b,t+24,vo);patch32(b,t+28,fo);patch32(b,t+32,0u);
  if(v3){patch32(b,t+36,static_cast<std::uint32_t>(m.shadow_faces.size()));patch32(b,t+40,svo);patch32(b,t+44,sfo);}
  if(c.run_readback_validation){auto rb=read_col_buffer(b.data(),b.size());if(!rb.ok||rb.model.spheres.size()!=m.spheres.size()||rb.model.boxes.size()!=m.boxes.size()||rb.model.vertices.size()!=m.vertices.size()||rb.model.faces.size()!=m.faces.size()||rb.model.shadow_vertices.size()!=m.shadow_vertices.size()||rb.model.shadow_faces.size()!=m.shadow_faces.size()){
  error(r.diagnostics,"ERR_COL_READBACK","Serialized buffer failed deterministic read-back validation.",ErrorSeverity::Critical);return r;}}
@@ -168,59 +194,174 @@ ColWriteResult write_col_model(const ColModel& model,const ColWriteConfig& confi
 ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  ColReadResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;r.diagnostics.status=ValidationStatus::Invalid;
  if(!d||n<kBase+kBounds+kCol2TableBytes){error(r.diagnostics,"ERR_COL_HEADER","Null or truncated COL header.");return r;}
- ColTargetFormat fmt;if(!std::memcmp(d,"COL2",4))fmt=ColTargetFormat::Col2;else if(!std::memcmp(d,"COL3",4))fmt=ColTargetFormat::Col3;else if(!std::memcmp(d,"COL4",4))fmt=ColTargetFormat::Col4Experimental;else{error(r.diagnostics,"ERR_COL_MAGIC","Invalid COL magic.");return r;}
- const bool v3=fmt!=ColTargetFormat::Col2;const std::size_t tb=v3?kCol3TableBytes:kCol2TableBytes,end_header=kTable+tb;
- std::uint32_t fs=0;if(!get(d,n,4,fs)||static_cast<std::uint64_t>(fs)+8u>n||static_cast<std::uint64_t>(fs)+8u<end_header){error(r.diagnostics,"ERR_COL_SIZE","Invalid COL declared file size.");return r;}
+ ColTargetFormat fmt;
+ if(!std::memcmp(d,"COL2",4))fmt=ColTargetFormat::Col2;
+ else if(!std::memcmp(d,"COL3",4))fmt=ColTargetFormat::Col3;
+ else if(!std::memcmp(d,"COL4",4))fmt=ColTargetFormat::Col4Experimental;
+ else{error(r.diagnostics,"ERR_COL_MAGIC","Invalid COL magic.");return r;}
+ const bool v3=fmt!=ColTargetFormat::Col2;
+ const std::size_t tb=v3?kCol3TableBytes:kCol2TableBytes,end_header=kTable+tb;
+ std::uint32_t fs=0;
+ if(!get(d,n,4,fs)||static_cast<std::uint64_t>(fs)+8u>n||
+    static_cast<std::uint64_t>(fs)+8u<end_header){
+  error(r.diagnostics,"ERR_COL_SIZE","Invalid COL declared file size.");return r;
+ }
  const std::size_t end=static_cast<std::size_t>(fs)+8u;
  char name[kName+1]{};std::memcpy(name,d+8,kName);r.model.model_name=name;r.model.format=fmt;
- if(!get(d,n,28,r.model.model_id)||!getv3f(d,n,32,r.model.bounds_min)||!getv3f(d,n,44,r.model.bounds_max)||!getv3f(d,n,56,r.model.bounds_center)||!getf(d,n,68,r.model.bounds_radius)||!valid_bounds(r.model)){error(r.diagnostics,"ERR_COL_BOUNDS","Invalid or non-finite bounding volume.");return r;}
- std::uint32_t sc,bc,fc,vc,so,bo,lo,vo,fo,sfc=0,svo=0,sfo=0;
- if(!get(d,n,72,sc)||!get(d,n,76,bc)||!get(d,n,80,fc)||!get(d,n,84,vc)||!get(d,n,88,so)||!get(d,n,92,bo)||!get(d,n,96,lo)||!get(d,n,100,vo)||!get(d,n,104,fo)||(v3&&(!get(d,n,108,sfc)||!get(d,n,112,svo)||!get(d,n,116,sfo)))){error(r.diagnostics,"ERR_COL_TABLE","Truncated section table.");return r;}
- if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||vc>65535||sfc>kMaxRecords){error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;}
- std::size_t sp=0,bp=0,vp=0,fp=0,svp=0,sfp=0;
- if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||!section_ok(vo,vc,6,end,vp)||!section_ok(fo,fc,8,end,fp)||!section_ok(sfo,sfc,8,end,sfp)){error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;}
- if((so&&so%4u)||(bo&&bo%4u)||(vo&&vo%4u)||(fo&&fo%4u)||(sfo&&sfo%4u)){error(r.diagnostics,"ERR_COL_ALIGNMENT","A section offset violates 4-byte record alignment.");return r;}
- if(v3&&sfc>0){
-  if(!svo||svo<4||svo%4u!=0u||!sfo||sfo<=svo){
-   error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow vertex/face offsets are invalid.");return r;
-  }
-  svp=static_cast<std::size_t>(svo)+4u;
-  if(sfp<svp||(sfp-svp)%4u!=0u){
-   error(r.diagnostics,"ERR_COL_SHADOW_EXTENT","Shadow vertex extent or alignment is invalid.");return r;
-  }
-  const std::size_t shadow_bytes=sfp-svp;
-  const std::size_t shadow_vertex_count=shadow_bytes/6u;
-  if(shadow_vertex_count>65535u||shadow_bytes-shadow_vertex_count*6u>3u){
-   error(r.diagnostics,"ERR_COL_SHADOW_VERTEX_COUNT","Shadow vertex section length is inconsistent with 4-byte padding.");return r;
-  }
- } else {
-  if(svo||sfo){
-   error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow offsets exist without shadow faces.");return r;
-  }
-  svp=0;
+ if(!get(d,n,28,r.model.model_id)||!getv3f(d,n,32,r.model.bounds_min)||
+    !getv3f(d,n,44,r.model.bounds_max)||!getv3f(d,n,56,r.model.bounds_center)||
+    !getf(d,n,68,r.model.bounds_radius)||!valid_bounds(r.model)){
+  error(r.diagnostics,"ERR_COL_BOUNDS","Invalid or non-finite bounding volume.");return r;
  }
- struct Range{std::size_t begin,end;};std::vector<Range> ranges;
- auto add_range=[&](std::uint32_t count,std::size_t begin,std::size_t stride){if(count)ranges.push_back({begin,begin+static_cast<std::size_t>(count)*stride});};
- add_range(sc,sp,20);add_range(bc,bp,28);add_range(vc,vp,6);add_range(fc,fp,8);
- if(sfc)add_range(static_cast<std::uint32_t>((sfp-svp)/6u),svp,6);
+
+ // GTA SA stores sphere/box counts as packed uint16 fields, then face count and flags.
+ // Vertex count is not stored: infer it from the vertex-to-face section extent.
+ std::uint16_t sc16=0,bc16=0;
+ std::uint32_t fc=0,flags=0,so=0,bo=0,lo=0,vo=0,fo=0,reserved_offset=0;
+ std::uint32_t sfc=0,svo=0,sfo=0;
+ if(!get(d,n,72,sc16)||!get(d,n,74,bc16)||!get(d,n,76,fc)||
+    !get(d,n,80,flags)||!get(d,n,84,so)||!get(d,n,88,bo)||
+    !get(d,n,92,lo)||!get(d,n,96,vo)||!get(d,n,100,fo)||
+    !get(d,n,104,reserved_offset)||
+    (v3&&(!get(d,n,108,sfc)||!get(d,n,112,svo)||!get(d,n,116,sfo)))){
+  error(r.diagnostics,"ERR_COL_TABLE","Truncated or invalid COL section table.");return r;
+ }
+ const std::uint32_t sc=sc16,bc=bc16;
+ if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||sfc>kMaxRecords){
+  error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;
+ }
+ if((flags&kColFlagFaceGroups)!=0u){
+  error(r.diagnostics,"ERR_COL_FACE_GROUPS_UNSUPPORTED",
+        "COL face groups are recognized but not decoded by this codec revision.");
+  r.diagnostics.status=ValidationStatus::Unsupported;return r;
+ }
+ if((flags&~(kColFlagNotEmpty|kColFlagFaceGroups|kColFlagShadowMesh))!=0u){
+  error(r.diagnostics,"ERR_COL_FLAGS","COL header contains unsupported flag bits.");return r;
+ }
+ if(reserved_offset!=0u){
+  error(r.diagnostics,"ERR_COL_RESERVED_OFFSET","Reserved COL section offset must be zero.");return r;
+ }
+ if(lo!=0u){
+  error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");
+  r.diagnostics.status=ValidationStatus::Unsupported;return r;
+ }
+ if(!v3&&(flags&kColFlagShadowMesh)!=0u){
+  error(r.diagnostics,"ERR_COL2_SHADOW_FLAG","COL2 cannot carry the COL3 shadow-mesh flag.");return r;
+ }
+ const bool has_main_collision=sc!=0u||bc!=0u||fc!=0u;
+ if(((flags&kColFlagNotEmpty)!=0u)!=has_main_collision){
+  error(r.diagnostics,"ERR_COL_EMPTY_FLAG","COL not-empty flag does not agree with its sphere, box, and face counts.");return r;
+ }
+ if(((flags&kColFlagShadowMesh)!=0u)!=(sfc!=0u)){
+  error(r.diagnostics,"ERR_COL_SHADOW_FLAG","COL3 shadow flag and shadow face count disagree.");return r;
+ }
+
+ std::size_t sp=0,bp=0,vp=0,fp=0,svp=0,sfp=0;
+ if(!section_ok(so,sc,20,end,sp)||!section_ok(bo,bc,28,end,bp)||
+    !section_ok(fo,fc,8,end,fp)||!section_ok(sfo,sfc,8,end,sfp)){
+  error(r.diagnostics,"ERR_COL_OFFSET","Section offset, alignment, or extent is invalid.");return r;
+ }
+ std::size_t vc=0,svc=0;
+ if(fc!=0u){
+  if(!vo||!fo||!section_ok(vo,1u,6u,end,vp)||fp<=vp||
+     !infer_packed_vertex_count(vp,fp,vc)||
+     !section_ok(vo,static_cast<std::uint32_t>(vc),6u,end,vp)){
+   error(r.diagnostics,"ERR_COL_VERTEX_EXTENT",
+         "Vertex section extent cannot be inferred from the packed vertex array, alignment padding, and face offset.");return r;
+  }
+ }else if(vo||fo){
+  error(r.diagnostics,"ERR_COL_VERTEX_WITHOUT_FACES",
+        "COL has a vertex or face offset while the face count is zero.");return r;
+ }
+ if(sfc!=0u){
+  if(!svo||!sfo||!section_ok(svo,1u,6u,end,svp)||sfp<=svp||
+     !infer_packed_vertex_count(svp,sfp,svc)||
+     !section_ok(svo,static_cast<std::uint32_t>(svc),6u,end,svp)){
+   error(r.diagnostics,"ERR_COL_SHADOW_VERTEX_EXTENT",
+         "Shadow vertex section extent cannot be inferred from its packed vertex array and face offset.");return r;
+  }
+ }else if(svo||sfo){
+  error(r.diagnostics,"ERR_COL_SHADOW_OFFSET",
+        "Shadow offsets exist without shadow faces.");return r;
+ }
+ if((so&&so%4u)||(bo&&bo%4u)||(vo&&vo%4u)||(fo&&fo%4u)||
+    (svo&&svo%4u)||(sfo&&sfo%4u)){
+  error(r.diagnostics,"ERR_COL_ALIGNMENT","A section offset violates 4-byte record alignment.");return r;
+ }
+ if(vc>65535u||svc>65535u){
+  error(r.diagnostics,"ERR_COL_VERTEX_COUNT","Packed vertex count exceeds the 16-bit face-index capacity.");return r;
+ }
+
+ struct Range{std::size_t begin,end;};
+ std::vector<Range> ranges;
+ auto add_range=[&](std::uint32_t count,std::size_t begin,std::size_t stride){
+  if(count)ranges.push_back({begin,begin+static_cast<std::size_t>(count)*stride});
+ };
+ add_range(sc,sp,20);add_range(bc,bp,28);
+ if(vc)ranges.push_back({vp,fp}); // Includes the mandatory 0/2-byte vertex alignment pad.
+ add_range(fc,fp,8);
+ if(svc)ranges.push_back({svp,sfp}); // Includes shadow-vertex alignment padding.
  add_range(sfc,sfp,8);
  std::sort(ranges.begin(),ranges.end(),[](const Range& a,const Range& b){return a.begin<b.begin;});
- for(std::size_t i=0;i<ranges.size();++i){if(ranges[i].begin<end_header||(i&&ranges[i-1].end>ranges[i].begin)){error(r.diagnostics,"ERR_COL_SECTION_OVERLAP","COL sections overlap or point into the header.");return r;}}
- if(lo!=0){error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");return r;}
- for(std::uint32_t i=0;i<sc;++i){ColSphere s{};if(!getv3f(d,end,sp+i*20,s.center)||!getf(d,end,sp+i*20+12,s.radius)||s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;}r.model.spheres.push_back(s);}
- for(std::uint32_t i=0;i<bc;++i){ColBox x{};if(!getv3f(d,end,bp+i*28,x.min)||!getv3f(d,end,bp+i*28+12,x.max)||!getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||x.min.y>x.max.y||x.min.z>x.max.z){error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;}r.model.boxes.push_back(x);}
- for(std::uint32_t i=0;i<vc;++i){std::int16_t x,y,z;if(!get(d,end,vp+i*6,x)||!get(d,end,vp+i*6+2,y)||!get(d,end,vp+i*6+4,z)){error(r.diagnostics,"ERR_COL_VERTEX","Truncated vertex section.");return r;}r.model.vertices.push_back({decode(x),decode(y),decode(z)});}
- for(const auto& v:r.model.vertices)if(!inside_bounds(v,r.model)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","Decoded vertex lies outside declared bounds.");return r;}
- if(!read_faces(d,end,fp,fc,r.model.vertices.size(),r.model.faces)){error(r.diagnostics,"ERR_COL_FACE","Invalid face section or out-of-range vertex index.");return r;}
- if(sfc){if(!svo){error(r.diagnostics,"ERR_COL_SHADOW_OFFSET","Shadow face count has no shadow vertex section.");return r;}
- // Shadow vertex count is not independently represented by this provisional table; infer it from the shadow-face maximum index.
- std::uint16_t maxidx=0;for(std::uint32_t i=0;i<sfc;++i){std::uint16_t a,b,c;if(!get(d,end,sfp+i*8,a)||!get(d,end,sfp+i*8+2,b)||!get(d,end,sfp+i*8+4,c)){error(r.diagnostics,"ERR_COL_SHADOW_FACE","Truncated shadow face section.");return r;}maxidx=std::max(maxidx,std::max(a,std::max(b,c)));}
- const std::size_t count=(sfp-svp)/6u;if(count>65535u||maxidx>=count){error(r.diagnostics,"ERR_COL_SHADOW_VERTEX_COUNT","Shadow face index exceeds inferred shadow vertex section.");return r;}
- for(std::size_t i=0;i<count;++i){std::int16_t x,y,z;if(!get(d,end,svp+i*6,x)||!get(d,end,svp+i*6+2,y)||!get(d,end,svp+i*6+4,z)){error(r.diagnostics,"ERR_COL_SHADOW_VERTEX","Truncated shadow vertex section.");return r;}r.model.shadow_vertices.push_back({decode(x),decode(y),decode(z)});}
- if(!read_faces(d,end,sfp,sfc,r.model.shadow_vertices.size(),r.model.shadow_faces)){error(r.diagnostics,"ERR_COL_SHADOW_FACE","Invalid shadow face indices.");r.model.shadow_faces.clear();return r;}
+ for(std::size_t i=0;i<ranges.size();++i){
+  if(ranges[i].begin<end_header||(i&&ranges[i-1].end>ranges[i].begin)){
+   error(r.diagnostics,"ERR_COL_SECTION_OVERLAP","COL sections overlap or point into the header.");return r;
+  }
  }
- r.ok=true;r.diagnostics.status=fmt==ColTargetFormat::Col4Experimental?ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
- if(fmt==ColTargetFormat::Col4Experimental)error(r.diagnostics,"WARN_COL4_EXPERIMENTAL","COL4 reader uses provisional COL3-compatible section layout; runtime compatibility is unverified.",ErrorSeverity::Warning);
+
+ for(std::uint32_t i=0;i<sc;++i){
+  ColSphere s{};
+  if(!getv3f(d,end,sp+i*20,s.center)||!getf(d,end,sp+i*20+12,s.radius)||
+     s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){
+   error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;
+  }
+  r.model.spheres.push_back(s);
+ }
+ for(std::uint32_t i=0;i<bc;++i){
+  ColBox x{};
+  if(!getv3f(d,end,bp+i*28,x.min)||!getv3f(d,end,bp+i*28+12,x.max)||
+     !getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||
+     x.min.y>x.max.y||x.min.z>x.max.z){
+   error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;
+  }
+  r.model.boxes.push_back(x);
+ }
+ for(std::size_t i=0;i<vc;++i){
+  std::int16_t x=0,y=0,z=0;
+  if(!get(d,end,vp+i*6,x)||!get(d,end,vp+i*6+2,y)||!get(d,end,vp+i*6+4,z)){
+   error(r.diagnostics,"ERR_COL_VERTEX","Truncated vertex section.");return r;
+  }
+  r.model.vertices.push_back({decode(x),decode(y),decode(z)});
+ }
+ for(const auto& v:r.model.vertices){
+  if(!inside_bounds(v,r.model)){
+   error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","Decoded vertex lies outside declared bounds.");return r;
+  }
+ }
+ if(!read_faces(d,end,fp,fc,r.model.vertices.size(),r.model.faces)){
+  error(r.diagnostics,"ERR_COL_FACE","Invalid face section or out-of-range vertex index.");return r;
+ }
+ for(std::size_t i=0;i<svc;++i){
+  std::int16_t x=0,y=0,z=0;
+  if(!get(d,end,svp+i*6,x)||!get(d,end,svp+i*6+2,y)||!get(d,end,svp+i*6+4,z)){
+   error(r.diagnostics,"ERR_COL_SHADOW_VERTEX","Truncated shadow vertex section.");return r;
+  }
+  r.model.shadow_vertices.push_back({decode(x),decode(y),decode(z)});
+ }
+ for(const auto& v:r.model.shadow_vertices){
+  if(!inside_bounds(v,r.model)){
+   error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS_CONTAINMENT","Decoded shadow vertex lies outside declared bounds.");return r;
+  }
+ }
+ if(!read_faces(d,end,sfp,sfc,r.model.shadow_vertices.size(),r.model.shadow_faces)){
+  error(r.diagnostics,"ERR_COL_SHADOW_FACE","Invalid shadow face section or out-of-range vertex index.");return r;
+ }
+ r.ok=true;r.diagnostics.status=fmt==ColTargetFormat::Col4Experimental?
+     ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
+ if(fmt==ColTargetFormat::Col4Experimental)
+  error(r.diagnostics,"WARN_COL4_EXPERIMENTAL",
+        "COL4 reader uses provisional COL3-compatible section layout; runtime compatibility is unverified.",
+        ErrorSeverity::Warning);
  return r;
 }
 } // namespace colgen::col
