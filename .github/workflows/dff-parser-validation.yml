@@ -50,6 +50,9 @@ jobs:
           fixture="${RUNNER_TEMP}/barrio3b_lae.dff"
           curl --proto '=https' --tlsv1.2 --fail --location --retry 3 "${FIXTURE_URL}" --output "${fixture}"
           echo "COLGEN_REAL_DFF_FIXTURE=${fixture}" >> "${GITHUB_ENV}"
+          echo "COLGEN_DFF_CANONICAL_OUTPUT=${GITHUB_WORKSPACE}/build/native-tests/canonical-dff.json" >> "${GITHUB_ENV}"
+          echo "COLGEN_COL3_OUTPUT=${GITHUB_WORKSPACE}/build/native-tests/real-dff-output.col" >> "${GITHUB_ENV}"
+          echo "COLGEN_COL3_CANONICAL_OUTPUT=${GITHUB_WORKSPACE}/build/native-tests/canonical-col3.json" >> "${GITHUB_ENV}"
 
       - name: Verify real DFF fixture manifest independently
         if: ${{ inputs.real_dff_fixture_url != '' }}
@@ -65,6 +68,22 @@ jobs:
 
       - name: Run complete native engine CTest suite
         run: ctest --test-dir build/native-tests --output-on-failure
+
+      - name: Install pinned rwfury reference parser
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        run: python -m pip install --disable-pip-version-check --requirement tools/independent_oracle/requirements-rwfury.txt
+
+      - name: Run rwfury DFF and COL3 differential verification
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        run: |
+          set -euo pipefail
+          python tools/independent_oracle/rwfury_compare.py \
+            --dff "${COLGEN_REAL_DFF_FIXTURE}" \
+            --col3 build/native-tests/real-dff-output.col \
+            --cpp-report build/native-tests/real-dff-verification.json \
+            --canonical-dff build/native-tests/canonical-dff.json \
+            --canonical-col3 build/native-tests/canonical-col3.json \
+            --report build/native-tests/real-dff-verification.json
 
       - name: Configure DFF sanitizer build
         run: >
@@ -124,4 +143,15 @@ jobs:
         with:
           name: colgen-real-dff-regression-runner-sanitized
           path: build/dff-sanitizers/tests/colgen_real_dff_regression_tests
+          if-no-files-found: warn
+
+      - name: Upload canonical differential inputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-canonical-differential-inputs
+          path: |
+            build/native-tests/canonical-dff.json
+            build/native-tests/canonical-col3.json
+            build/native-tests/real-dff-output.col
           if-no-files-found: warn
