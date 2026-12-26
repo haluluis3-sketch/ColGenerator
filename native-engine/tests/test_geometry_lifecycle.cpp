@@ -72,7 +72,8 @@ void test_sha256_known_vectors_and_invalid_source_digest() {
 
 void test_source_is_immutable_and_working_is_independent() {
     static_assert(!std::is_move_constructible_v<geometry::SourceGeometry>);
-    static_assert(!std::is_copy_assignable_v<geometry::SourceGeometry>);\n    static_assert(!std::is_copy_assignable_v<geometry::CollisionGeometry>);
+    static_assert(!std::is_copy_assignable_v<geometry::SourceGeometry>);
+    static_assert(!std::is_copy_assignable_v<geometry::CollisionGeometry>);
     const auto source = make_source(fixture());
     const auto original_fingerprint = source.content_fingerprint();
     assert(original_fingerprint.size() == 64);
