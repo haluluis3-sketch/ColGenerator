@@ -134,6 +134,17 @@ class NativeEngineBridgeInstrumentedTest {
         } catch (error: java.lang.reflect.InvocationTargetException) {
             assertTrue(error.cause is IllegalArgumentException)
         }
+        try {
+            geometryMethod.invoke(
+                NativeEngineBridge,
+                "negative-native-index",
+                doubleArrayOf(0.0, 0.0, 0.0),
+                intArrayOf(-1, 0, 0)
+            )
+            throw AssertionError("JNI must reject negative triangle indices.")
+        } catch (error: java.lang.reflect.InvocationTargetException) {
+            assertTrue(error.cause is IllegalArgumentException)
+        }
 
         var rejected = false
         try {
@@ -153,8 +164,15 @@ class NativeEngineBridgeInstrumentedTest {
                 Callable {
                     val payload = ByteArray(1024) { offset -> ((offset + index) and 0xFF).toByte() }
                     val summary = NativeEngineBridge.inspectPayload(payload).getOrThrow()
+                    val geometry = NativeEngineBridge.analyzeGeometry(
+                        "concurrent-doorway-$index",
+                        doorwayVertices,
+                        doorwayTriangles
+                    ).getOrThrow()
                     summary.byteCount == payload.size &&
                         summary.checksumFnv1a32 == fnv1a32(payload) &&
+                        geometry.structuralAnalysisOk &&
+                        geometry.protectedOpeningCount == 1 &&
                         NativeEngineBridge.getContractVersion() == "colgen-contract-v0.2.0"
                 }
             }
