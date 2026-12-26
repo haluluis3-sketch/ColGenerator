@@ -192,13 +192,13 @@ bool read_string_chunk(const Chunk& string_chunk, std::span<const std::uint8_t> 
 }
 
 bool read_texture(const Chunk& texture_chunk, std::span<const std::uint8_t> bytes,
-                  std::string& texture_name) {
+                  std::uint32_t& filter_addressing, std::string& texture_name,
+                  std::string& texture_mask_name) {
     if (texture_chunk.type != kTexture) return false;
     bool duplicate = false;
     const Chunk* structure = unique_child(texture_chunk, kStruct, duplicate);
     if (duplicate || structure == nullptr) return false;
     Reader reader{bytes};
-    std::uint32_t filter_addressing = 0U;
     if (!payload(*structure, bytes, reader) || !reader.u32(filter_addressing) ||
         reader.pos != reader.end) return false;
 
@@ -216,9 +216,8 @@ bool read_texture(const Chunk& texture_chunk, std::span<const std::uint8_t> byte
         }
     }
     if (strings.size() != 2U) return false;
-    std::string mask_name;
     return read_string_chunk(*strings[0], bytes, texture_name) &&
-           read_string_chunk(*strings[1], bytes, mask_name);
+           read_string_chunk(*strings[1], bytes, texture_mask_name);
 }
 
 bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Material& material) {
@@ -245,7 +244,8 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
     for (const Chunk& child : chunk.children) {
         if (child.type == kStruct) continue;
         if (child.type == kTexture) {
-            if (texture_seen || !read_texture(child, bytes, material.texture_name)) return false;
+            if (texture_seen || !read_texture(child, bytes, material.texture_filter_addressing,
+                                               material.texture_name, material.texture_mask_name)) return false;
             texture_seen = true;
         } else if (child.type == kExtension) {
             if (extension_seen) return false;
