@@ -1,5 +1,13 @@
 package com.colgenerator.app
 
+import android.os.Build
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
+import java.security.MessageDigest
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +24,138 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NativeEngineBridgeInstrumentedTest {
+
+    @Test
+    fun unifiedVerificationContractProducesAndroidLaneReport() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val hostReport = context.assets.open("host-verification.json").bufferedReader().use {
+            JSONObject(it.readText())
+        }
+        val hostFixture = JSONObject(hostReport.getJSONObject("fixture").toString())
+        val hostEngine = hostReport.getJSONObject("engine")
+        val hostStages = hostReport.getJSONObject("stages")
+        val differences = JSONArray(hostReport.optJSONArray("differences")?.toString() ?: "[]")
+        val commit = BuildConfig.COLGEN_GIT_SHA
+        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+        val contractVersion = NativeEngineBridge.getContractVersion()
+
+        var runtimeStatus = "PASS"
+        var runtimeMessage = "JNI library loaded and native contract responded."
+        if (commit.isBlank() || commit == "local" || commit != hostEngine.optString("commit")) {
+            runtimeStatus = "FAIL"
+            runtimeMessage = "Android and host reports do not identify the same source commit."
+            differences.put(
+                JSONObject()
+                    .put("code", "DIFF_ANDROID_COMMIT_PARITY")
+                    .put("severity", "CRITICAL")
+                    .put("path", "$.engine.commit")
+                    .put("message", runtimeMessage)
+                    .put("cpp_value", hostEngine.optString("commit"))
+                    .put("reference_value", commit)
+            )
+        }
+        if (NativeEngineBridge.ensureLoaded().isFailure ||
+            contractVersion != "colgen-contract-v0.2.0"
+        ) {
+            runtimeStatus = "FAIL"
+            runtimeMessage = "Android JNI load or native contract version verification failed."
+            differences.put(
+                JSONObject()
+                    .put("code", "DIFF_ANDROID_NATIVE_RUNTIME")
+                    .put("severity", "CRITICAL")
+                    .put("path", "$.stages.android_runtime")
+                    .put("message", runtimeMessage)
+                    .put("cpp_value", "colgen-contract-v0.2.0")
+                    .put("reference_value", contractVersion)
+            )
+        }
+
+        var dffParityStatus = "BLOCKED"
+        var dffParityMessage = "Real DFF fixture was not attached to the Android instrumentation assets."
+        try {
+            val fixtureBytes = context.assets.open("barrio3b_lae.dff").use { it.readBytes() }
+            val fixtureSha = sha256Hex(fixtureBytes)
+            if (fixtureSha != hostFixture.getString("sha256") ||
+                fixtureBytes.size.toLong() != hostFixture.getLong("byte_size")
+            ) {
+                throw IllegalStateException("Android and host did not receive identical DFF bytes.")
+            }
+            val generated = NativeEngineBridge.processDff(
+                payload = fixtureBytes,
+                modelName = "barrio3b_lae",
+                modelId = 43
+            ).getOrThrow()
+            val hostIntake = hostStages.getJSONObject("dff_intake")
+            val hostGeneration = hostStages.getJSONObject("col3_generation")
+            val generatedSha = sha256Hex(generated.colBytes)
+            val matches =
+                generated.inputVertexCount == hostIntake.getInt("vertices") &&
+                generated.inputTriangleCount == hostIntake.getInt("binmesh_triangles") &&
+                generated.geometryCount == hostIntake.getInt("geometries") &&
+                generated.atomicCount == hostIntake.getInt("atomics") &&
+                generated.generatedFaces == hostGeneration.getInt("faces") &&
+                generatedSha == hostGeneration.getString("sha256")
+            if (!matches) {
+                throw IllegalStateException("Android DFF pipeline output differs from the host C++ baseline.")
+            }
+            dffParityStatus = "PASS"
+            dffParityMessage = "Android processed the identical DFF bytes and reproduced host COL3 output."
+        } catch (_: FileNotFoundException) {
+            // No licensed real fixture was supplied to this workflow run.
+        } catch (error: Exception) {
+            dffParityStatus = "FAIL"
+            dffParityMessage = error.message ?: error.javaClass.simpleName
+            differences.put(
+                JSONObject()
+                    .put("code", "DIFF_ANDROID_DFF_PARITY")
+                    .put("severity", "CRITICAL")
+                    .put("path", "$.stages.android_dff_parity")
+                    .put("message", dffParityMessage)
+                    .put("cpp_value", "host C++ output")
+                    .put("reference_value", dffParityMessage)
+            )
+        }
+
+        val stages = JSONObject(hostStages.toString())
+            .put(
+                "android_runtime",
+                JSONObject()
+                    .put("status", runtimeStatus)
+                    .put("abi", abi)
+                    .put("device", Build.MODEL)
+                    .put("contract_version", contractVersion)
+                    .put("message", runtimeMessage)
+            )
+            .put(
+                "android_dff_parity",
+                JSONObject()
+                    .put("status", dffParityStatus)
+                    .put("message", dffParityMessage)
+            )
+        val engine = JSONObject(hostEngine.toString())
+            .put("commit", commit)
+            .put("abi", abi)
+            .put("device", Build.MODEL)
+        val report = JSONObject()
+            .put("schema", "colgen.verification.v1")
+            .put("fixture", hostFixture)
+            .put("engine", engine)
+            .put("stages", stages)
+            .put("differences", differences)
+            .put(
+                "release_gate",
+                JSONObject()
+                    .put("status", "BLOCKED")
+                    .put("message", "Final release gate is evaluated after host and Android reports are merged.")
+            )
+        File(context.filesDir, "colgen-android-verification.json").writeText(report.toString(2))
+        Log.i("COLGEN_VERIFICATION", report.toString())
+        assertEquals("PASS", runtimeStatus)
+        assertTrue("Android real-DFF parity failed: $dffParityMessage", dffParityStatus != "FAIL")
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     @Test
     fun nativeCallFlowReturnsDataVerifiedByKotlin() {
