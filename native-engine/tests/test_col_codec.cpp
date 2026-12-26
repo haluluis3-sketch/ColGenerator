@@ -63,8 +63,8 @@ void header_layout(ColTargetFormat f) {
     auto w=col::write_col_model(m,c);
     assert(w.ok);
 
-    // GTA COL2/COL3 header: uint16 sphere/box counts, uint32 face count,
-    // flags, then section offsets. There is no serialized vertex-count field.
+    // GTA COL2/COL3 header: uint16 sphere/box/face counts, uint8 line count,
+    // alignment byte, flags, then section offsets. There is no vertex-count field.
     assert(u16(w.bytes,72)==1);
     assert(u16(w.bytes,74)==1);
     assert(u16(w.bytes,76)==1);
