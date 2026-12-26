@@ -52,7 +52,8 @@ void append_final_validation(geometry::WorkingGeometry& working) {
 }
 
 void test_source_is_immutable_and_working_is_independent() {
-    static_assert(!std::is_move_constructible_v<geometry::SourceGeometry>);\n    static_assert(!std::is_copy_assignable_v<geometry::SourceGeometry>);
+    static_assert(!std::is_move_constructible_v<geometry::SourceGeometry>);
+    static_assert(!std::is_copy_assignable_v<geometry::SourceGeometry>);
     const auto source = make_source(fixture());
     const auto original_fingerprint = source.content_fingerprint();
     assert(original_fingerprint.size() == 64);
