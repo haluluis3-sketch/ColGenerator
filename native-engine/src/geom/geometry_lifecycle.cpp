@@ -425,6 +425,8 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(geometry_ref.first_triangle);
         hash.integer(geometry_ref.triangle_count);
         hash.integer(geometry_ref.source_chunk_offset);
+        hash.integer(geometry_ref.first_source_plugin);
+        hash.integer(geometry_ref.source_plugin_count);
         hash.integer(geometry_ref.renderware_flags);
         hash.integer(geometry_ref.first_uv_set);
         hash.integer(geometry_ref.first_color_byte);
@@ -448,6 +450,16 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(static_cast<std::uint8_t>(geometry_ref.bin_mesh_indices_present));
         hash.integer(geometry_ref.uv_set_count);
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_vertex_colors));
+    }
+
+    hash.integer(static_cast<std::uint64_t>(geometry.source_plugins.size()));
+    for (const auto& plugin : geometry.source_plugins) {
+        hash.integer(plugin.geometry_index);
+        hash.integer(plugin.plugin_id);
+        hash.integer(plugin.source_chunk_offset);
+        hash.integer(plugin.payload_size);
+        hash.integer(static_cast<std::uint8_t>(plugin.decode_state));
+        hash.string(plugin.payload_sha256);
     }
 
     hash.integer(static_cast<std::uint64_t>(geometry.atomics.size()));
