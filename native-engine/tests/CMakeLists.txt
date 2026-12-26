@@ -91,3 +91,14 @@ else()
 endif()
 
 add_test(NAME ColgenDffCollisionPipelineTests COMMAND colgen_dff_collision_pipeline_tests)
+
+add_executable(colgen_geometry_lifecycle_tests test_geometry_lifecycle.cpp)
+target_link_libraries(colgen_geometry_lifecycle_tests PRIVATE colgen_contracts colgen_geom)
+
+if(MSVC)
+    target_compile_options(colgen_geometry_lifecycle_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_geometry_lifecycle_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenGeometryLifecycleTests COMMAND colgen_geometry_lifecycle_tests)
