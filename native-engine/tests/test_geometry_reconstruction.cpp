@@ -176,6 +176,19 @@ void test_sub_epsilon_detail_is_not_welded_by_default() {
     assert(merged.degenerate_triangle_count==1);
 }
 
+void test_incomplete_face_metadata_is_rejected() {
+    CanonicalGeometry g{};
+    g.geometry_kind=GeometryKind::StandardGeometry;
+    g.vertices={{0,0,0},{1,0,0},{0,1,0}};
+    g.triangles={{0,1,2},{0,2,1}};
+    g.triangle_material_indices={17U};
+    const auto r=colgen::geom::reconstruct_geometry(g);
+    assert(!r.reconstructed_ok);
+    assert(r.geometry.validation_status==colgen::ValidationStatus::Invalid);
+    assert(!r.diagnostics.errors.empty());
+    assert(r.diagnostics.errors.front().error_id=="ERR_GEOM_FACE_ATTRIBUTE_LAYOUT");
+}
+
 void test_empty_mesh_is_not_fabricated() {
     CanonicalGeometry g{};
     g.geometry_kind=GeometryKind::StandardGeometry;
@@ -196,6 +209,7 @@ int main() {
     test_color_seam_is_not_welded();
     test_weld_compacts_all_aligned_attributes();
     test_sub_epsilon_detail_is_not_welded_by_default();
+    test_incomplete_face_metadata_is_rejected();
     test_empty_mesh_is_not_fabricated();
     return 0;
 }
