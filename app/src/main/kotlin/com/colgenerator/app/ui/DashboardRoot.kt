@@ -528,6 +528,7 @@ private fun validationStatusLabel(code: Int): String = when (code) {
     else -> "UNKNOWN"
 }
 
+@Composable
 private fun ProjectsScreen(
     selectedSource: SelectedSource?,
     workspaceStarted: Boolean,
@@ -647,7 +648,7 @@ private fun SettingsScreen(nativeStatus: NativeBridgeStatus) {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "A loaded native bridge reports its contract version only. It does not certify engine functionality or GTA runtime compatibility.",
+                    "The native DFF-to-COL3 workflow is connected. Successful COL3 read-back does not certify GTA San Andreas runtime compatibility.",
                     color = ColPalette.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -745,7 +746,7 @@ private fun NativeConnectionCard(status: NativeBridgeStatus) {
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
-                        "Library loading is verified for this process. Geometry commands are not yet exposed to this UI.",
+                        "The native DFF-to-COL3 pipeline is available from the Home workflow. Native platform payloads and skinned geometry remain unsupported.",
                         color = ColPalette.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -798,7 +799,7 @@ private fun SourceSummaryCard(source: SelectedSource) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "Selected only · not imported",
+                    "DFF source selected",
                     color = ColPalette.Warning,
                     style = MaterialTheme.typography.labelSmall
                 )
