@@ -375,6 +375,7 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     Sha256 hash;
     hash.string(geometry.model_name);
     hash.integer(static_cast<std::uint8_t>(geometry.geometry_kind));
+    hash.integer(static_cast<std::uint8_t>(geometry.object_category));
     hash.integer(static_cast<std::uint8_t>(geometry.validation_status));
     hash.integer(static_cast<std::uint8_t>(geometry.validation_level));
 
