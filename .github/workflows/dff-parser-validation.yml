@@ -165,3 +165,150 @@ jobs:
             build/native-tests/canonical-col3.json
             build/native-tests/real-dff-output.col
           if-no-files-found: warn
+
+  android-instrumented:
+    name: Android JNI and real DFF parity
+    needs: native-engine-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Download and verify immutable event revision
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
+          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          test "${actual_sha}" = "${EXPECTED_SHA}"
+          mkdir -p "${RUNNER_TEMP}/colgen-source"
+          archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
+          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
+          archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "${archive_root}"
+          cp -a "${archive_root}/." .
+
+      - name: Download host C++ verification report
+        uses: actions/download-artifact@v4
+        with:
+          name: colgen-real-dff-verification
+          path: artifacts/host
+
+      - name: Package host baseline for instrumentation
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/androidTest/assets
+          cp artifacts/host/real-dff-verification.json app/src/androidTest/assets/host-verification.json
+
+      - name: Download and verify the same real DFF fixture
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        env:
+          FIXTURE_URL: ${{ inputs.real_dff_fixture_url }}
+        run: |
+          set -euo pipefail
+          [[ "${FIXTURE_URL}" == https://* ]]
+          fixture="${RUNNER_TEMP}/barrio3b_lae.dff"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 "${FIXTURE_URL}" --output "${fixture}"
+          python tools/independent_oracle/verify_fixture_manifest.py "${fixture}"
+          cp "${fixture}" app/src/androidTest/assets/barrio3b_lae.dff
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK, NDK, and CMake
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
+
+      - name: Run instrumentation on Android x86_64 emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 4
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
+          script: |
+            set -euo pipefail
+            adb devices -l
+            test "$(adb -e shell uname -m | tr -d '\\r')" = "x86_64"
+            gradle --no-daemon --console=plain :app:connectedDebugAndroidTest --stacktrace
+            mkdir -p build
+            adb shell run-as com.colgenerator.app cat files/colgen-android-verification.json > build/android-verification.json
+            python -m json.tool build/android-verification.json >/dev/null
+
+      - name: Upload Android verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-android-verification
+          path: build/android-verification.json
+          if-no-files-found: warn
+
+  verification-release-gate:
+    name: Unified verification release gate
+    needs: [native-engine-tests, android-instrumented]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify immutable event revision
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
+          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          test "${actual_sha}" = "${EXPECTED_SHA}"
+          mkdir -p "${RUNNER_TEMP}/colgen-source"
+          archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
+          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
+          archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "${archive_root}"
+          cp -a "${archive_root}/." .
+
+      - name: Download host verification report
+        uses: actions/download-artifact@v4
+        with:
+          name: colgen-real-dff-verification
+          path: artifacts/host
+
+      - name: Download Android verification report
+        uses: actions/download-artifact@v4
+        with:
+          name: colgen-android-verification
+          path: artifacts/android
+
+      - name: Merge verification lanes and evaluate release gate
+        env:
+          REQUIRE_PASS: ${{ inputs.real_dff_fixture_url != '' }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "${REQUIRE_PASS}" == "true" ]]; then
+            args+=(--require-pass)
+          fi
+          python tools/independent_oracle/merge_verification_reports.py \
+            --host artifacts/host/real-dff-verification.json \
+            --android artifacts/android/android-verification.json \
+            --output build/unified-verification.json \
+            "${args[@]}"
+
+      - name: Upload unified release gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-unified-verification
+          path: build/unified-verification.json
+          if-no-files-found: warn
