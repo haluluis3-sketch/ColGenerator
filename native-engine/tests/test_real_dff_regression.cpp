@@ -72,7 +72,10 @@ void emit_report(const std::string& status, const std::string& message,
         << "\", \"faces\": " << generated_faces
         << ", \"sha256\": \"" << col_sha << "\"},\n"
         << "    \"col3_readback\": {\"status\": \"" << status
-        << "\", \"faces\": " << readback_faces << "}\n"
+        << "\", \"faces\": " << readback_faces << "},\n"
+        << "    \"independent_dff\": {\"status\": \"BLOCKED\"},\n"
+        << "    \"independent_col3\": {\"status\": \"BLOCKED\"},\n"
+        << "    \"android_runtime\": {\"status\": \"BLOCKED\"}\n"
         << "  },\n"
         << "  \"differences\": ";
     if (status == "FAIL") {
@@ -82,9 +85,13 @@ void emit_report(const std::string& status, const std::string& message,
     } else {
         out << "[]";
     }
+    const std::string gate_status = status == "PASS" ? "BLOCKED" : status;
+    const std::string gate_message = status == "PASS"
+        ? "C++ host stages passed; independent parser and Android runtime stages remain BLOCKED."
+        : message;
     out << ",\n"
-        << "  \"release_gate\": {\"status\": \"" << status
-        << "\", \"message\": \"" << json_escape(message) << "\"}\n"
+        << "  \"release_gate\": {\"status\": \"" << gate_status
+        << "\", \"message\": \"" << json_escape(gate_message) << "\"}\n"
         << "}\n";
     const std::string report = out.str();
     const char* report_path = std::getenv("COLGEN_VERIFICATION_REPORT");
