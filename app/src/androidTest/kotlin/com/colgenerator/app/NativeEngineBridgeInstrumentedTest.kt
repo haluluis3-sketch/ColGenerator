@@ -121,12 +121,19 @@ class NativeEngineBridgeInstrumentedTest {
         payloadMethod.isAccessible = true
         assertNull("The JNI entry point must safely reject a null byte array.", payloadMethod.invoke(NativeEngineBridge, null))
 
-        val probeMethod = NativeEngineBridge::class.java.getDeclaredMethod(
-            "nativeProbeCanonicalContract",
-            String::class.java
+        val geometryMethod = NativeEngineBridge::class.java.getDeclaredMethod(
+            "nativeAnalyzeGeometry",
+            String::class.java,
+            DoubleArray::class.java,
+            IntArray::class.java
         )
-        probeMethod.isAccessible = true
-        assertEquals(false, probeMethod.invoke(NativeEngineBridge, null))
+        geometryMethod.isAccessible = true
+        try {
+            geometryMethod.invoke(NativeEngineBridge, "null-arrays", null, intArrayOf())
+            throw AssertionError("JNI geometry boundary must reject null arrays.")
+        } catch (error: java.lang.reflect.InvocationTargetException) {
+            assertTrue(error.cause is IllegalArgumentException)
+        }
 
         var rejected = false
         try {
