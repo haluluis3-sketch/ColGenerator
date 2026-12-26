@@ -19,13 +19,17 @@ constexpr double kGeometryEpsilon = 1e-10;
 constexpr double kContainmentEpsilon = 1e-8;
 
 struct EdgeKey {
+    std::uint32_t owner = 0;
     std::uint32_t a = 0;
     std::uint32_t b = 0;
 
     bool operator<(const EdgeKey& other) const noexcept {
+        if (owner != other.owner) return owner < other.owner;
         return a != other.a ? a < other.a : b < other.b;
     }
 };
+
+using BoundaryVertexKey = std::pair<std::uint32_t, std::uint32_t>;
 
 struct EdgeUse {
     std::uint32_t count = 0;
@@ -683,6 +687,7 @@ StructuralAnalysisResult analyze_structural_geometry(
         const std::uint32_t to[3] = {indices[1], indices[2], indices[0]};
         for (std::size_t edge_index = 0; edge_index < 3u; ++edge_index) {
             const EdgeKey key{
+                component_id,
                 std::min(from[edge_index], to[edge_index]),
                 std::max(from[edge_index], to[edge_index])
             };
@@ -729,15 +734,19 @@ StructuralAnalysisResult analyze_structural_geometry(
             stable_surface_ids.emplace(root, static_cast<std::uint32_t>(stable_surface_ids.size()));
     }
 
-    std::map<std::uint32_t, std::set<std::uint32_t>> adjacency;
+    // Boundary graph nodes include source Geometry/Atomic ownership.
+    // Shared vertex indices across owners must not stitch independent shells.
+    std::map<BoundaryVertexKey, std::set<BoundaryVertexKey>> adjacency;
     std::map<EdgeKey, std::set<std::uint32_t>> boundary_edge_components;
     std::map<EdgeKey, std::set<std::uint32_t>> boundary_edge_surface_components;
     std::uint32_t total_boundary_edges = 0u;
     std::uint32_t non_manifold_edges = 0u;
     for (const auto& entry : edge_map) {
         if (entry.second.count == 1u) {
-            adjacency[entry.first.a].insert(entry.first.b);
-            adjacency[entry.first.b].insert(entry.first.a);
+            const BoundaryVertexKey a{entry.first.owner, entry.first.a};
+            const BoundaryVertexKey b{entry.first.owner, entry.first.b};
+            adjacency[a].insert(b);
+            adjacency[b].insert(a);
             boundary_edge_components.emplace(entry.first, entry.second.component_ids);
             if (!entry.second.triangle_indices.empty()) {
                 const auto root = triangle_root(entry.second.triangle_indices.front());
@@ -750,16 +759,16 @@ StructuralAnalysisResult analyze_structural_geometry(
         }
     }
 
-    std::set<std::uint32_t> visited_vertices;
+    std::set<BoundaryVertexKey> visited_vertices;
     std::vector<BoundaryLoop> loops;
     std::uint32_t non_cycle_boundary_components = 0u;
 
     for (const auto& entry : adjacency) {
-        const std::uint32_t start = entry.first;
+        const BoundaryVertexKey start = entry.first;
         if (visited_vertices.count(start) != 0u) continue;
 
-        std::vector<std::uint32_t> stack{start};
-        std::vector<std::uint32_t> nodes;
+        std::vector<BoundaryVertexKey> stack{start};
+        std::vector<BoundaryVertexKey> nodes;
         visited_vertices.insert(start);
         while (!stack.empty()) {
             const auto current = stack.back();
@@ -774,11 +783,15 @@ StructuralAnalysisResult analyze_structural_geometry(
         bool is_cycle = nodes.size() >= 3u;
         std::set<std::uint32_t> component_ids;
         std::set<std::uint32_t> surface_component_ids;
-        for (const auto node : nodes) {
+        for (const auto& node : nodes) {
             const auto& neighbors = adjacency[node];
             if (neighbors.size() != 2u) is_cycle = false;
-            for (const auto neighbor : neighbors) {
-                const EdgeKey key{std::min(node, neighbor), std::max(node, neighbor)};
+            for (const auto& neighbor : neighbors) {
+                const EdgeKey key{
+                    node.first,
+                    std::min(node.second, neighbor.second),
+                    std::max(node.second, neighbor.second)
+                };
                 const auto edge = boundary_edge_components.find(key);
                 if (edge != boundary_edge_components.end()) {
                     component_ids.insert(edge->second.begin(), edge->second.end());
@@ -797,12 +810,12 @@ StructuralAnalysisResult analyze_structural_geometry(
 
         std::vector<std::uint32_t> ordered;
         ordered.reserve(nodes.size());
-        const std::uint32_t first_neighbor = *adjacency[start].begin();
-        std::uint32_t previous = start;
-        std::uint32_t current = first_neighbor;
-        ordered.push_back(start);
+        const BoundaryVertexKey first_neighbor = *adjacency[start].begin();
+        BoundaryVertexKey previous = start;
+        BoundaryVertexKey current = first_neighbor;
+        ordered.push_back(start.second);
         while (current != start && ordered.size() <= nodes.size()) {
-            ordered.push_back(current);
+            ordered.push_back(current.second);
             const auto& neighbors = adjacency[current];
             const auto next = *neighbors.begin() == previous
                 ? *std::next(neighbors.begin()) : *neighbors.begin();
