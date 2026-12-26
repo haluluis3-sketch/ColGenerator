@@ -1,4 +1,5 @@
 #include <cassert>
+#include <array>
 #include <cmath>
 #include <iostream>
 
@@ -54,6 +55,37 @@ colgen::CanonicalGeometry make_two_disconnected_boxes() {
     g.triangle_material_indices.assign(g.triangles.size(), 1U);
     // Same upstream owner ID is deliberate: this is one Geometry/Atomic
     // containing two disconnected closed shells.
+    g.triangle_component_ids.assign(g.triangles.size(), 0U);
+    return g;
+}
+
+colgen::CanonicalGeometry make_notched_box() {
+    colgen::CanonicalGeometry g{};
+    g.model_name = "closed_notched_box";
+    g.geometry_kind = colgen::GeometryKind::StandardGeometry;
+    const std::array<std::array<double, 2>, 6> outline{{
+        {{0.0, 0.0}}, {{1.0, 0.0}}, {{1.0, 0.9}},
+        {{0.9, 0.9}}, {{0.9, 1.0}}, {{0.0, 1.0}}
+    }};
+    for (const auto& point : outline) g.vertices.push_back({point[0], point[1], 0.0});
+    for (const auto& point : outline) g.vertices.push_back({point[0], point[1], 1.0});
+
+    // Concave L-shaped caps, triangulated without filling the missing corner.
+    const std::array<std::array<std::uint32_t, 3>, 4> top{{
+        {{0U, 1U, 3U}}, {{1U, 2U, 3U}},
+        {{0U, 3U, 5U}}, {{3U, 4U, 5U}}
+    }};
+    for (const auto& triangle : top)
+        g.triangles.push_back({triangle[0] + 6U, triangle[1] + 6U, triangle[2] + 6U});
+    for (const auto& triangle : top)
+        g.triangles.push_back({triangle[0], triangle[2], triangle[1]});
+
+    for (std::uint32_t edge = 0U; edge < 6U; ++edge) {
+        const std::uint32_t next = (edge + 1U) % 6U;
+        g.triangles.push_back({edge, next, next + 6U});
+        g.triangles.push_back({edge, next + 6U, edge + 6U});
+    }
+    g.triangle_material_indices.assign(g.triangles.size(), 1U);
     g.triangle_component_ids.assign(g.triangles.size(), 0U);
     return g;
 }
@@ -150,6 +182,16 @@ void test_mixed_component_surfaces_fall_back_to_faces() {
     }
     assert(wood_faces == 6U);
     assert(metal_faces == 6U);
+}
+
+void test_concave_closed_shell_stays_triangle_mesh() {
+    const auto g = reconstruct(make_notched_box());
+    const auto out = colgen::col_geom::generate_basic_collision(g);
+    assert(out.ok);
+    assert(out.generated_boxes == 0U);
+    assert(out.generated_spheres == 0U);
+    assert(out.generated_faces == g.triangles.size());
+    assert(out.col_model.faces.size() == g.triangles.size());
 }
 
 void test_sphere_primitive_roundtrip() {
@@ -257,6 +299,7 @@ int main() {
     test_disconnected_shells_are_classified_independently();
     test_primitive_keeps_explicit_surface_override();
     test_mixed_component_surfaces_fall_back_to_faces();
+    test_concave_closed_shell_stays_triangle_mesh();
     test_sphere_primitive_roundtrip();
     test_open_mesh_stays_faces();
     test_protected_opening_forces_mesh();
