@@ -60,7 +60,6 @@ def main() -> int:
     merged["fixture"] = dict(host["fixture"])
     merged["engine"] = dict(host["engine"])
     merged["stages"] = dict(host.get("stages", {}))
-    merged["stages"].update(android.get("stages", {}))
     merged["differences"] = [
         {**item, "provenance": item.get("provenance", "cpp_host")}
         for item in host.get("differences", [])
@@ -68,6 +67,36 @@ def main() -> int:
         {**item, "provenance": item.get("provenance", "android_runtime")}
         for item in android.get("differences", [])
     ]
+
+    known_stages = set(REQUIRED_STAGES) | set(VERIFICATION_CONTRACT.get("optional_stages", []))
+    host_stages = host.get("stages", {})
+    android_stages = android.get("stages", {})
+    for label, stage_map in (("host", host_stages), ("android", android_stages)):
+        if not isinstance(stage_map, dict):
+            merged["differences"].append(mismatch(
+                "DIFF_INVALID_STAGE_MAP", f"$.{label}.stages",
+                "object mapping stage names to stage reports", stage_map,
+                "Verification stage collection is malformed.",
+            ))
+            continue
+        for stage_name in sorted(set(stage_map) - known_stages):
+            merged["differences"].append(mismatch(
+                "DIFF_UNKNOWN_STAGE", f"$.{label}.stages.{stage_name}",
+                sorted(known_stages), stage_name,
+                "Report contains a stage not defined by the unified contract.",
+            ))
+    android_owned_stages = {"android_runtime", "android_dff_parity"}
+    if isinstance(host_stages, dict) and isinstance(android_stages, dict):
+        for stage_name in sorted((set(host_stages) & set(android_stages)) - android_owned_stages):
+            if host_stages[stage_name] != android_stages[stage_name]:
+                merged["differences"].append(mismatch(
+                    "DIFF_HOST_STAGE_PARITY", f"$.stages.{stage_name}",
+                    host_stages[stage_name], android_stages[stage_name],
+                    "Android report changed a host-owned stage; host evidence is retained.",
+                ))
+        for stage_name in android_owned_stages:
+            if stage_name in android_stages:
+                merged["stages"][stage_name] = android_stages[stage_name]
 
     if host["fixture"].get("sha256") != android["fixture"].get("sha256") or host["fixture"].get("byte_size") != android["fixture"].get("byte_size"):
         merged["differences"].append(mismatch(

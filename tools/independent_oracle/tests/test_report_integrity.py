@@ -312,6 +312,25 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_merge()
 
+    def test_android_cannot_overwrite_host_owned_stage(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        host["stages"]["col3_generation"] = {"status": "FAIL", "sha256": "b" * 64}
+        android["stages"]["col3_generation"] = {"status": "PASS", "sha256": "b" * 64}
+        self.write_reports(host, android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("FAIL", result["stages"]["col3_generation"]["status"])
+        self.assertTrue(any(x["code"] == "DIFF_HOST_STAGE_PARITY" for x in result["differences"]))
+
+    def test_unknown_android_stage_is_rejected(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["stages"]["invented_stage"] = {"status": "PASS"}
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_UNKNOWN_STAGE" for x in result["differences"]))
+
     def test_verified_host_provenance_must_match_android(self):
         host = json.loads(self.host_path.read_text(encoding="utf-8"))
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
