@@ -17,7 +17,7 @@ else()
     target_compile_options(colgen_contracts INTERFACE -Wall -Wextra -Wpedantic -fvisibility=hidden)
 endif()
 
-add_library(colgen_geom STATIC src/geom/geometry_reconstruction.cpp)
+add_library(colgen_geom STATIC src/geom/geometry_reconstruction.cpp src/geom/geometry_lifecycle.cpp)
 target_link_libraries(colgen_geom PUBLIC colgen_contracts)
 
 add_library(colgen_col STATIC src/serialize/col_codec.cpp)
