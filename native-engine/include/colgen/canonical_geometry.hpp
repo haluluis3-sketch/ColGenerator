@@ -3,6 +3,7 @@
 #include "colgen/status_and_error.hpp"
 #include "colgen/types.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -25,6 +26,11 @@ struct GeometryRef {
     std::uint32_t first_triangle = 0;
     std::uint32_t triangle_count = 0;
     std::uint32_t source_chunk_offset = 0;
+    std::uint32_t renderware_flags = 0;
+    std::uint32_t first_uv_set = 0;
+    std::uint32_t first_color_byte = 0;
+    std::uint32_t color_byte_count = 0;
+    std::array<double, 4> morph_target_sphere{};
     bool has_normals = false;
     std::uint8_t uv_set_count = 0;
     bool has_vertex_colors = false;
@@ -74,6 +80,8 @@ struct CanonicalGeometry {
 
     std::vector<Vec3d> vertices;
     std::vector<Vec3d> normals;
+    std::vector<std::vector<float>> uv_sets;
+    std::vector<std::uint8_t> vertex_colors_rgba;
     std::vector<TriangleIndices> triangles;
     std::vector<std::uint32_t> triangle_material_indices;
     std::vector<std::uint32_t> triangle_component_ids;
