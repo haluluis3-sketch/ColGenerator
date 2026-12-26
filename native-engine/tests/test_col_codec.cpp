@@ -1,16 +1,182 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include "colgen/col_codec.hpp"
+
 using namespace colgen;
+
 namespace {
-col::ColModel sample(ColTargetFormat f){col::ColModel m{};m.model_name="fixture";m.model_id=42;m.format=f;m.bounds_min={-1,-1,-1};m.bounds_max={2,2,2};m.bounds_center={0,0,0};m.bounds_radius=3;
-m.vertices={{0,0,0},{1.5,0,0},{0,1.25,0.5}};m.faces={{0,1,2,{1,0,0,0}}};m.spheres.push_back({{0,0,0},0.5f,{2,0,0,0}});m.boxes.push_back({{-1,-1,-1},{1,1,1},{3,0,0,0}});return m;}
-void roundtrip(ColTargetFormat f){auto m=sample(f);col::ColWriteConfig c{};c.target_format=f;auto w=col::write_col_model(m,c);assert(w.ok);auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());assert(r.ok);assert(r.model.vertices.size()==m.vertices.size());assert(r.model.faces.size()==1);assert(r.model.spheres.size()==1);assert(r.model.boxes.size()==1);assert(std::fabs(r.model.vertices[1].x-1.5)<1e-9);}
-void quant(){auto q=col::evaluate_vertex_quantization({{0.001,0.002,0.003}},0.02);assert(q.within_range&&q.within_tolerance);assert(q.max_error_eq>0);auto bad=col::evaluate_vertex_quantization({{300,0,0}},0.02);assert(!bad.within_range&&bad.overflow_vertex_count==1);}
-void rejects(){auto m=sample(ColTargetFormat::Col3);auto w=col::write_col_model(m);assert(w.ok);auto bad=w.bytes;bad[0]='X';assert(!col::read_col_buffer(bad.data(),bad.size()).ok);assert(!col::read_col_buffer(w.bytes.data(),w.bytes.size()-3).ok);auto idx=m;idx.faces[0].c=99;assert(!col::write_col_model(idx).ok);auto overflow=m;overflow.vertices[0].x=300;assert(!col::write_col_model(overflow).ok);}
-void shadow_roundtrip(){auto m=sample(ColTargetFormat::Col3);m.shadow_vertices={{0,0,0},{0.5,0,0},{0,0.5,0}};m.shadow_faces={{0,1,2,{4,0,0,0}}};auto w=col::write_col_model(m);assert(w.ok);auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());assert(r.ok);assert(r.model.shadow_vertices.size()==3);assert(r.model.shadow_faces.size()==1);}
-void bad_offset(){auto m=sample(ColTargetFormat::Col3);auto w=col::write_col_model(m);assert(w.ok);auto b=w.bytes;const std::uint32_t invalid=0xfffffffcu;for(int i=0;i<4;++i)b[104+i]=static_cast<std::uint8_t>((invalid>>(i*8))&255u);assert(!col::read_col_buffer(b.data(),b.size()).ok);}
-void col4(){auto m=sample(ColTargetFormat::Col4Experimental);col::ColWriteConfig c{};c.target_format=ColTargetFormat::Col4Experimental;assert(!col::write_col_model(m,c).ok);c.allow_experimental_col4=true;auto w=col::write_col_model(m,c);assert(w.ok);assert(w.diagnostics.status==ValidationStatus::ValidWithWarnings);}
+std::uint16_t u16(const std::vector<std::uint8_t>& b,std::size_t p) {
+    assert(p+2<=b.size());
+    return static_cast<std::uint16_t>(b[p]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(b[p+1])<<8u);
 }
-int main(){roundtrip(ColTargetFormat::Col2);roundtrip(ColTargetFormat::Col3);quant();rejects();shadow_roundtrip();bad_offset();col4();return 0;}
+std::uint32_t u32(const std::vector<std::uint8_t>& b,std::size_t p) {
+    assert(p+4<=b.size());
+    return static_cast<std::uint32_t>(b[p]) |
+        (static_cast<std::uint32_t>(b[p+1])<<8u) |
+        (static_cast<std::uint32_t>(b[p+2])<<16u) |
+        (static_cast<std::uint32_t>(b[p+3])<<24u);
+}
+void put32(std::vector<std::uint8_t>& b,std::size_t p,std::uint32_t v) {
+    assert(p+4<=b.size());
+    for(std::size_t i=0;i<4;++i)
+        b[p+i]=static_cast<std::uint8_t>((v>>(i*8u))&0xffu);
+}
+
+col::ColModel sample(ColTargetFormat f) {
+    col::ColModel m{};
+    m.model_name="fixture";
+    m.model_id=42;
+    m.format=f;
+    m.bounds_min={-1,-1,-1};
+    m.bounds_max={2,2,2};
+    m.bounds_center={0,0,0};
+    m.bounds_radius=3;
+    m.vertices={{0,0,0},{1.5,0,0},{0,1.25,0.5}};
+    m.faces={{0,1,2,{1,0,0,0}}};
+    m.spheres.push_back({{0,0,0},0.5f,{2,0,0,0}});
+    m.boxes.push_back({{-1,-1,-1},{1,1,1},{3,0,0,0}});
+    return m;
+}
+
+void roundtrip(ColTargetFormat f) {
+    auto m=sample(f);
+    col::ColWriteConfig c{};
+    c.target_format=f;
+    auto w=col::write_col_model(m,c);
+    assert(w.ok);
+    auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());
+    assert(r.ok);
+    assert(r.model.vertices.size()==m.vertices.size());
+    assert(r.model.faces.size()==1);
+    assert(r.model.spheres.size()==1);
+    assert(r.model.boxes.size()==1);
+    assert(std::fabs(r.model.vertices[1].x-1.5)<1e-9);
+}
+
+void header_layout(ColTargetFormat f) {
+    auto m=sample(f);
+    col::ColWriteConfig c{};
+    c.target_format=f;
+    auto w=col::write_col_model(m,c);
+    assert(w.ok);
+
+    // GTA COL2/COL3 header: uint16 sphere/box counts, uint32 face count,
+    // flags, then section offsets. There is no serialized vertex-count field.
+    assert(u16(w.bytes,72)==1);
+    assert(u16(w.bytes,74)==1);
+    assert(u32(w.bytes,76)==1);
+    assert(u32(w.bytes,80)==2); // non-empty; face groups and shadow mesh absent
+    assert(u32(w.bytes,84)!=0);  // sphere offset
+    assert(u32(w.bytes,88)!=0);  // box offset
+    assert(u32(w.bytes,92)==0);  // line offset
+    assert(u32(w.bytes,96)!=0);  // vertex offset
+    assert(u32(w.bytes,100)!=0); // face offset
+    assert(u32(w.bytes,104)==0); // reserved offset
+    if(f!=ColTargetFormat::Col2) {
+        assert(u32(w.bytes,108)==0);
+        assert(u32(w.bytes,112)==0);
+        assert(u32(w.bytes,116)==0);
+    }
+    auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());
+    assert(r.ok && r.model.vertices.size()==3);
+}
+
+void quant() {
+    auto q=col::evaluate_vertex_quantization({{0.001,0.002,0.003}},0.02);
+    assert(q.within_range&&q.within_tolerance);
+    assert(q.max_error_eq>0);
+    auto bad=col::evaluate_vertex_quantization({{300,0,0}},0.02);
+    assert(!bad.within_range&&bad.overflow_vertex_count==1);
+}
+
+void rejects() {
+    auto m=sample(ColTargetFormat::Col3);
+    auto w=col::write_col_model(m);
+    assert(w.ok);
+    auto bad=w.bytes;
+    bad[0]='X';
+    assert(!col::read_col_buffer(bad.data(),bad.size()).ok);
+    assert(!col::read_col_buffer(w.bytes.data(),w.bytes.size()-3).ok);
+    auto idx=m;
+    idx.faces[0].c=99;
+    assert(!col::write_col_model(idx).ok);
+    auto overflow=m;
+    overflow.vertices[0].x=300;
+    assert(!col::write_col_model(overflow).ok);
+}
+
+void rejects_legacy_mispacked_header() {
+    auto m=sample(ColTargetFormat::Col3);
+    auto w=col::write_col_model(m);
+    assert(w.ok);
+    auto legacy=w.bytes;
+    // Recreate the previous writer's four-u32 count table. A conforming
+    // COL2/COL3 reader must reject it rather than accepting its mirrored layout.
+    put32(legacy,72,1); // old sphere count
+    put32(legacy,76,1); // old box count -> invalid face count interpretation
+    put32(legacy,80,1); // old face count -> invalid flags
+    put32(legacy,84,3); // old vertex count -> invalid sphere offset
+    assert(!col::read_col_buffer(legacy.data(),legacy.size()).ok);
+}
+
+void shadow_roundtrip() {
+    auto m=sample(ColTargetFormat::Col3);
+    m.shadow_vertices={{0,0,0},{0.5,0,0},{0,0.5,0}};
+    m.shadow_faces={{0,1,2,{4,0,0,0}}};
+    auto w=col::write_col_model(m);
+    assert(w.ok);
+    assert(u32(w.bytes,80)==18); // non-empty + shadow mesh
+    assert(u32(w.bytes,108)==1);
+    assert(u32(w.bytes,112)!=0);
+    assert(u32(w.bytes,116)!=0);
+    auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());
+    assert(r.ok);
+    assert(r.model.shadow_vertices.size()==3);
+    assert(r.model.shadow_faces.size()==1);
+}
+
+void bad_offset() {
+    auto m=sample(ColTargetFormat::Col3);
+    auto w=col::write_col_model(m);
+    assert(w.ok);
+    auto b=w.bytes;
+    put32(b,100,0xfffffffcu); // face offset
+    assert(!col::read_col_buffer(b.data(),b.size()).ok);
+}
+
+void count_limits() {
+    auto m=sample(ColTargetFormat::Col3);
+    m.spheres.resize(static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max())+1u);
+    auto w=col::write_col_model(m);
+    assert(!w.ok);
+}
+
+void col4() {
+    auto m=sample(ColTargetFormat::Col4Experimental);
+    col::ColWriteConfig c{};
+    c.target_format=ColTargetFormat::Col4Experimental;
+    assert(!col::write_col_model(m,c).ok);
+    c.allow_experimental_col4=true;
+    auto w=col::write_col_model(m,c);
+    assert(w.ok);
+    assert(w.diagnostics.status==ValidationStatus::ValidWithWarnings);
+}
+}
+
+int main() {
+    roundtrip(ColTargetFormat::Col2);
+    roundtrip(ColTargetFormat::Col3);
+    header_layout(ColTargetFormat::Col2);
+    header_layout(ColTargetFormat::Col3);
+    quant();
+    rejects();
+    rejects_legacy_mispacked_header();
+    shadow_roundtrip();
+    bad_offset();
+    count_limits();
+    col4();
+    return 0;
+}
