@@ -23,25 +23,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout exact event revision
-        uses: actions/checkout@v4
-        with:
-          # Start from the event ref, then fetch and detach at github.sha below.
-          # This also supports the repository's 64-character object IDs.
-          ref: ${{ github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Verify checkout identity
+      - name: Download and verify immutable event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"
-          git checkout --detach FETCH_HEAD
-          actual_sha="$(git rev-parse HEAD)"
+          metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
+          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
           test "${actual_sha}" = "${EXPECTED_SHA}"
-          printf 'Verified source revision: %s\n' "${actual_sha}"
+          mkdir -p "${RUNNER_TEMP}/colgen-source"
+          archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
+          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
+          archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "${archive_root}"
+          cp -a "${archive_root}/." .
+          printf 'Verified immutable source revision: %s\\n' "${actual_sha}"
 
       - name: Download optional hash-pinned real DFF fixture
         if: ${{ inputs.real_dff_fixture_url != '' }}
