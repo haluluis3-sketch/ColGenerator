@@ -76,6 +76,11 @@ void test_source_is_immutable_and_working_is_independent() {
     static_assert(!std::is_copy_assignable_v<geometry::CollisionGeometry>);
     const auto source = make_source(fixture());
     const auto original_fingerprint = source.content_fingerprint();
+    auto uppercase_descriptor = geometry::SourceDescriptor{
+        "fixture.dff", std::string(64, 'A'), 128, 0x1803ffffu
+    };
+    const auto uppercase_source = geometry::make_source_geometry(fixture(), uppercase_descriptor);
+    assert(uppercase_source.source_id() == source.source_id());
     assert(original_fingerprint.size() == 64);
     for (const unsigned char ch : original_fingerprint) assert(std::isxdigit(ch) != 0);
 
