@@ -41,6 +41,7 @@ inline bool write_dff_canonical(const std::string& path,
             << ",\"uv_set_count\":" << static_cast<unsigned int>(ref.uv_set_count)
             << ",\"has_normals\":" << (ref.has_normals ? "true" : "false")
             << ",\"has_vertex_colors\":" << (ref.has_vertex_colors ? "true" : "false")
+            << ",\"morph_target_count\":" << ref.morph_target_count
             << ",\"vertices\":[";
         for (std::size_t i = 0; i < ref.vertex_count; ++i) {
             if (i) out << ',';
@@ -141,7 +142,12 @@ inline bool write_dff_canonical(const std::string& path,
             << ",\"parent\":" << frame.parent_frame_id
             << ",\"flags\":" << frame.source_flags
             << ",\"finite\":" << (frame.source_transform_finite ? "true" : "false")
-            << ",\"transform\":[";
+            << ",\"source_transform_bits\":[";
+        for (std::size_t j = 0; j < frame.source_transform_bits.size(); ++j) {
+            if (j) out << ',';
+            out << frame.source_transform_bits[j];
+        }
+        out << "],\"transform\":[";
         for (std::size_t j = 0; j < frame.local_transform.m.size(); ++j) {
             if (j) out << ',';
             const double value = frame.local_transform.m[j];

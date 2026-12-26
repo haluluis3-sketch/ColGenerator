@@ -57,6 +57,29 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertEqual(2, len(diff.differences))
         self.assertEqual(["$.values[0]", "$.values[1]"], [item["path"] for item in diff.differences])
 
+    def test_numeric_statistics_retain_all_mismatches(self):
+        diff = compare.Differential()
+        diff.numbers("DIFF", "$.coords", [0.0, 2.0, 3.0], [0.0, 2.5, 4.0], "coordinate mismatch", 1e-6)
+        stats = diff.numerical_statistics["$.coords"]
+        self.assertEqual(3, stats["compared_count"])
+        self.assertEqual(2, stats["mismatch_count"])
+        self.assertEqual("$.coords[1]", stats["first_mismatch"]["path"])
+        self.assertAlmostEqual(1.0, stats["max_absolute_error"])
+
+    def test_raw_float32_identity_distinguishes_signed_zero(self):
+        import struct
+        diff = compare.Differential()
+        negative_zero = struct.unpack("<I", struct.pack("<f", -0.0))[0]
+        diff.raw_float32_bits("$.frame", [negative_zero], [-0.0])
+        self.assertEqual("VERIFIED", diff.field_coverage[-1]["status"])
+        diff.raw_float32_bits("$.frame", [negative_zero], [0.0])
+        self.assertEqual("MISMATCH", diff.field_coverage[-1]["status"])
+
+    def test_nan_payload_identity_is_not_claimed(self):
+        diff = compare.Differential()
+        diff.raw_float32_bits("$.frame", [0x7FC00001], [float("nan")])
+        self.assertEqual("UNSUPPORTED", diff.field_coverage[-1]["status"])
+
     def test_upstream_and_oracle_diagnostics_are_both_retained(self):
         cpp = [{"code": "CPP_WARN", "severity": "WARNING", "message": "upstream warning"}]
         oracle = [{"code": "ORACLE_DIFF", "severity": "CRITICAL", "message": "oracle mismatch"}]

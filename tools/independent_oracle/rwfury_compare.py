@@ -51,6 +51,7 @@ class Differential:
     def __init__(self) -> None:
         self.differences: list[dict[str, Any]] = []
         self.field_coverage: list[dict[str, Any]] = []
+        self.numerical_statistics: dict[str, dict[str, Any]] = {}
 
     def unsupported(self, path: str, reason: str, mandatory: bool = True) -> None:
         self.field_coverage.append({
@@ -62,6 +63,12 @@ class Differential:
         self.field_coverage.append({
             "path": path, "status": "NOT_APPLICABLE",
             "mandatory": False, "reason": reason,
+        })
+
+    def unavailable(self, path: str, reason: str, mandatory: bool = True) -> None:
+        self.field_coverage.append({
+            "path": path, "status": "UNAVAILABLE",
+            "mandatory": mandatory, "reason": reason,
         })
 
     def mismatch(
@@ -87,22 +94,69 @@ class Differential:
         self.differences.append(item)
 
     def exact(self, code: str, path: str, left: Any, right: Any, message: str) -> None:
-        if left != right:
+        equal = left == right
+        self.field_coverage.append({"path": path, "status": "VERIFIED" if equal else "MISMATCH",
+                                    "mandatory": True, "comparison": "exact"})
+        if not equal:
             self.mismatch(code, path, left, right, message)
 
     def numbers(
         self, code: str, path: str, left: list[Any], right: list[Any],
         message: str, tolerance: float,
     ) -> None:
+        stats = {"compared_count": min(len(left), len(right)), "mismatch_count": 0,
+                 "first_mismatch": None, "max_absolute_error": 0.0,
+                 "max_relative_error": 0.0, "rms_error": 0.0,
+                 "non_finite_count": 0, "tolerance": tolerance}
         if len(left) != len(right):
+            stats["mismatch_count"] = abs(len(left) - len(right))
+            stats["first_mismatch"] = {"path": path + ".length", "left": len(left), "right": len(right)}
+            self.numerical_statistics[path] = stats
+            self.field_coverage.append({"path": path, "status": "MISMATCH", "mandatory": True,
+                                        "comparison": "tolerant_numeric"})
             self.mismatch(code, path + ".length", len(left), len(right), message + " (length differs)")
             return
+        squared_error = 0.0
+        finite_count = 0
         for index, (a, b) in enumerate(zip(left, right)):
             if not float_equal(a, b, tolerance):
-                self.mismatch(
-                    code, f"{path}[{index}]", a, b, message,
-                    {"absolute": tolerance, "relative": tolerance},
-                )
+                stats["mismatch_count"] += 1
+                if stats["first_mismatch"] is None:
+                    stats["first_mismatch"] = {"path": f"{path}[{index}]", "left": a, "right": b}
+                if isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isfinite(float(a)) and math.isfinite(float(b)):
+                    absolute = abs(float(a) - float(b))
+                    stats["max_absolute_error"] = max(stats["max_absolute_error"], absolute)
+                    stats["max_relative_error"] = max(stats["max_relative_error"], absolute / max(abs(float(b)), 1.0e-30))
+                    squared_error += absolute * absolute
+                    finite_count += 1
+                else:
+                    stats["non_finite_count"] += 1
+                self.mismatch(code, f"{path}[{index}]", a, b, message,
+                              {"absolute": tolerance, "relative": tolerance})
+            elif isinstance(a, (int, float)) and isinstance(b, (int, float)):
+                if math.isfinite(float(a)) and math.isfinite(float(b)):
+                    finite_count += 1
+                else:
+                    stats["non_finite_count"] += 1
+        stats["rms_error"] = math.sqrt(squared_error / finite_count) if finite_count else 0.0
+        self.numerical_statistics[path] = stats
+        self.field_coverage.append({"path": path, "status": "VERIFIED" if not stats["mismatch_count"] else "MISMATCH",
+                                    "mandatory": True, "comparison": "tolerant_numeric"})
+
+    def raw_float32_bits(self, path: str, source_bits: list[int], reference_values: list[float]) -> None:
+        if len(source_bits) != len(reference_values):
+            self.unavailable(path, "Raw float32 and reference value counts differ.")
+            return
+        if any(math.isnan(float(value)) for value in reference_values):
+            self.unsupported(path, "rwfury Python float conversion cannot guarantee NaN payload preservation.")
+            return
+        reference_bits = [struct.unpack("<I", struct.pack("<f", float(value)))[0] for value in reference_values]
+        equal = source_bits == reference_bits
+        self.field_coverage.append({"path": path, "status": "VERIFIED" if equal else "MISMATCH",
+                                    "mandatory": True, "comparison": "raw_float32_bits"})
+        if not equal:
+            self.mismatch("DIFF_FLOAT32_BITS", path, source_bits, reference_bits,
+                          "Raw float32 identity differs, including signed zero and infinities.")
 
 
 def combine_diagnostics(
@@ -167,6 +221,12 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_STRUCTURE", base + ".vertex_count",
                    cpp_geom["vertex_count"], len(ref_geom.vertices),
                    "Geometry vertex count differs.")
+        diff.exact("DIFF_DFF_MORPH", base + ".morph_target_count",
+                   cpp_geom["morph_target_count"], len(ref_geom.morph_targets),
+                   "Morph target count differs.")
+        diff.numbers("DIFF_DFF_MORPH", base + ".bounding_sphere",
+                     cpp_geom["morph_target_sphere"], list(ref_geom.bounding_sphere),
+                     "Geometry bounding sphere differs.", DFF_FLOAT_TOLERANCE)
         diff.numbers("DIFF_VERTEX_POSITION", base + ".vertices",
                      flatten_vec3(cpp_geom["vertices"]), flatten_vec3(ref_geom.vertices),
                      "Source-space vertex coordinates differ.", DFF_FLOAT_TOLERANCE)
@@ -246,12 +306,25 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                          [ref_mat.ambient, ref_mat.specular, ref_mat.diffuse],
                          "Material ambient/specular/diffuse values differ.",
                          DFF_FLOAT_TOLERANCE)
+            diff.unsupported(material_path + ".flags",
+                             "rwfury 0.6.1 does not expose the raw material flags.")
+            diff.unsupported(material_path + ".reserved",
+                             "rwfury 0.6.1 discards the material unused/reserved word.")
+            diff.unsupported(material_path + ".textured_marker",
+                             "rwfury 0.6.1 does not expose the raw textured marker.")
 
-        if ref_geom.morph_targets:
-            diff.numbers("DIFF_DFF_MORPH", base + ".morph_target_sphere",
-                         cpp_geom["morph_target_sphere"],
-                         list(ref_geom.morph_targets[0].bounding_sphere),
-                         "Morph target bounding sphere differs.", DFF_FLOAT_TOLERANCE)
+        if len(ref_geom.morph_targets) > 1:
+            diff.unsupported(base + ".morph_targets[1:]",
+                             "Canonical projection currently stores only the first morph target arrays.")
+        if ref_geom.skin is not None:
+            diff.unsupported(base + ".skin",
+                             "Skin weights and inverse bone matrices are not projected to canonical collision data.")
+        if ref_geom.night_colors is not None:
+            diff.unsupported(base + ".night_colors",
+                             "NightColors plugin is not projected to canonical collision data.", mandatory=False)
+        if ref_geom.effects_2dfx is not None:
+            diff.unsupported(base + ".effects_2dfx",
+                             "2DFX plugin is not projected to canonical collision data.", mandatory=False)
 
     cpp_frames = cpp.get("frames", [])
     for index, (cpp_frame, ref_frame) in enumerate(zip(cpp_frames, reference.frames)):
@@ -272,6 +345,16 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.numbers("DIFF_DFF_TRANSFORM", base + ".local_transform",
                      cpp_transform, ref_transform,
                      "Frame local transform differs.", DFF_FLOAT_TOLERANCE)
+        diff.raw_float32_bits(base + ".source_transform_bits",
+                              cpp_frame["source_transform_bits"],
+                              [*ref_frame.rotation_matrix, *ref_frame.position])
+        diff.unsupported(base + ".flags",
+                         "rwfury 0.6.1 discards Frame matrix_creation_flags.")
+
+    if reference.lights:
+        diff.unsupported("$.lights", "rwfury exposes lights, but canonical collision intake does not project them.", mandatory=False)
+    if reference.uv_animations:
+        diff.unsupported("$.uv_animations", "rwfury exposes UV animations, but canonical collision intake does not project them.", mandatory=False)
 
     for index, (cpp_atomic, ref_atomic) in enumerate(
         zip(cpp.get("atomics", []), reference.atomics)
@@ -286,6 +369,8 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_ATOMIC", base + ".flags",
                    cpp_atomic["flags"], ref_atomic.flags,
                    "Atomic flags differ.")
+        diff.unsupported(base + ".reserved",
+                         "rwfury 0.6.1 consumes but does not expose the Atomic unused word.")
 
 
 def compare_col3_header(cpp: dict[str, Any], data: bytes, diff: Differential) -> None:
@@ -358,6 +443,8 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
     model = reference.models[0]
     diff.exact("DIFF_COL3_STRUCTURE", "$.version", cpp["format"], model.version,
                "COL version differs.")
+    diff.exact("DIFF_COL3_STRUCTURE", "$.flags", cpp["expected_header_flags"], model.flags,
+               "COL model flags differ.")
     diff.exact("DIFF_COL3_STRUCTURE", "$.model_name", cpp["model_name"], model.name,
                "COL model name differs.")
     diff.exact("DIFF_COL3_STRUCTURE", "$.model_id", cpp["model_id"], model.model_id,
@@ -494,8 +581,12 @@ def main() -> int:
     try:
         reference_dff = Dff.from_bytes(dff_bytes)
         compare_dff(canonical_dff, reference_dff, dff_diff)
+        unsupported_mandatory = any(
+            item.get("mandatory") and item.get("status") in {"UNSUPPORTED", "UNAVAILABLE"}
+            for item in dff_diff.field_coverage
+        )
         report["stages"]["independent_dff"] = {
-            "status": "FAIL" if dff_diff.differences else "PASS",
+            "status": "FAIL" if dff_diff.differences else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
             "geometry_count": len(reference_dff.geometries),
             "atomic_count": len(reference_dff.atomics),
@@ -512,7 +603,10 @@ def main() -> int:
 
     try:
         compare_col3(canonical_col3, col3_bytes, col_diff)
-        unsupported_mandatory = any(item.get("mandatory") for item in col_diff.field_coverage)
+        unsupported_mandatory = any(
+            item.get("mandatory") and item.get("status") in {"UNSUPPORTED", "UNAVAILABLE"}
+            for item in col_diff.field_coverage
+        )
         report["stages"]["independent_col3"] = {
             "status": "FAIL" if col_diff.differences else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
@@ -535,6 +629,10 @@ def main() -> int:
     report["field_coverage"] = {
         "independent_dff": dff_diff.field_coverage,
         "independent_col3": col_diff.field_coverage,
+    }
+    report["numerical_statistics"] = {
+        "independent_dff": dff_diff.numerical_statistics,
+        "independent_col3": col_diff.numerical_statistics,
     }
     report["stages"]["provenance"] = {
         "status": "NOT_VERIFIED",
