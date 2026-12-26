@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0-m1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "COLGEN_GIT_SHA", "\\"${System.getenv("GITHUB_SHA") ?: "local"}\\"")
+        buildConfigField("String", "COLGEN_GIT_SHA", "\"${System.getenv("GITHUB_SHA") ?: "local"}\"")
     }
 
     testOptions {
