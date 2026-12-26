@@ -160,9 +160,9 @@ int main() {
             g.frames[0].source_transform_bits[9] == std::bit_cast<std::uint32_t>(4.0F) &&
             g.frames[0].source_transform_finite,
             "Frame local transform, exact float bits, and flags are retained without applying them to source vertices");
-        ok &= expect(result.frames.size()==1U && result.atomics.size()==3U &&
+        ok &= expect(g.frames.size()==1U && g.atomics.size()==3U &&
             result.geometry_count==2U && result.atomic_count==3U,
-            "Intake result retains lightweight scene metadata without a second Geometry payload copy");
+            "M1 SourceGeometry is the sole immutable owner of Frame and Atomic scene identity");
         bool uv_match = decoded0.uv_sets.size()==g.geometries[0].uv_set_count &&
             decoded1.uv_sets.size()==g.geometries[1].uv_set_count;
         for(std::size_t set=0;uv_match && set<decoded0.uv_sets.size();++set)
