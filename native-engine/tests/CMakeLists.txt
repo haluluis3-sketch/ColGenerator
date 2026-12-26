@@ -113,3 +113,20 @@ else()
 endif()
 
 add_test(NAME ColgenDffGeometryIntakeTests COMMAND colgen_dff_geometry_intake_tests)
+
+add_executable(colgen_real_dff_regression_tests test_real_dff_regression.cpp)
+target_link_libraries(colgen_real_dff_regression_tests PRIVATE
+    colgen_contracts colgen_dff_pipeline colgen_col colgen_geom
+)
+
+if(MSVC)
+    target_compile_options(colgen_real_dff_regression_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_real_dff_regression_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenRealDffRegressionTests COMMAND colgen_real_dff_regression_tests)
+set_tests_properties(ColgenRealDffRegressionTests PROPERTIES
+    SKIP_RETURN_CODE 77
+    LABELS "real-fixture;release-gate"
+)
