@@ -166,7 +166,28 @@ jobs:
             DEVICE_ARCH="$(adb -e shell uname -m | tr -d '\r')"
             echo "Android emulator architecture: ${DEVICE_ARCH}"
             test "${DEVICE_ARCH}" = "x86_64"
+            set +e
             gradle --no-daemon --console=plain :app:connectedDebugAndroidTest --stacktrace
+            test_status=$?
+            set -e
+            mkdir -p build
+            report_status=0
+            adb shell run-as com.colgenerator.app cat files/colgen-android-verification.json > build/android-verification.json || report_status=$?
+            if [[ "${report_status}" -eq 0 ]]; then
+              python -m json.tool build/android-verification.json >/dev/null
+            else
+              echo "Android instrumentation did not produce a readable verification report."
+            fi
+            if [[ "${test_status}" -ne 0 ]]; then exit "${test_status}"; fi
+            if [[ "${report_status}" -ne 0 ]]; then exit "${report_status}"; fi
+
+      - name: Upload Android verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ColGenerator-android-verification
+          path: build/android-verification.json
+          if-no-files-found: warn
 
   arm64-jni-host:
     name: AArch64 JNI host runtime
