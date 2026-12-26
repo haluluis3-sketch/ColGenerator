@@ -13,6 +13,7 @@ constexpr std::uint32_t kStruct = 1U;
 constexpr std::uint32_t kExtension = 3U;
 constexpr std::uint32_t kCamera = 5U;
 constexpr std::uint32_t kTexture = 6U;
+constexpr std::uint32_t kString = 2U;
 constexpr std::uint32_t kMaterial = 7U;
 constexpr std::uint32_t kMaterialList = 8U;
 constexpr std::uint32_t kFrameList = 14U;
@@ -171,7 +172,57 @@ bool validate_frame_hierarchy(const std::vector<Frame>& frames, std::size_t& bad
     return true;
 }
 
+bool read_string_chunk(const Chunk& string_chunk, std::span<const std::uint8_t> bytes,
+                       std::string& value) {
+    if (string_chunk.type != kString || string_chunk.length > 4096U) return false;
+    Reader reader{bytes};
+    if (!payload(string_chunk, bytes, reader)) return false;
+    if (reader.pos == reader.end) {
+        value.clear();
+        return true;
+    }
+    const auto begin = bytes.begin() + static_cast<std::ptrdiff_t>(reader.pos);
+    const auto end = bytes.begin() + static_cast<std::ptrdiff_t>(reader.end);
+    const auto terminator = std::find(begin, end, std::uint8_t{0U});
+    if (terminator == end) return false;
+    if (!std::all_of(terminator, end, [](std::uint8_t byte) { return byte == 0U; })) return false;
+    value.assign(reinterpret_cast<const char*>(bytes.data() + reader.pos),
+                 static_cast<std::size_t>(terminator - begin));
+    return true;
+}
+
+bool read_texture(const Chunk& texture_chunk, std::span<const std::uint8_t> bytes,
+                  std::string& texture_name) {
+    if (texture_chunk.type != kTexture) return false;
+    bool duplicate = false;
+    const Chunk* structure = unique_child(texture_chunk, kStruct, duplicate);
+    if (duplicate || structure == nullptr) return false;
+    Reader reader{bytes};
+    std::uint32_t filter_addressing = 0U;
+    if (!payload(*structure, bytes, reader) || !reader.u32(filter_addressing) ||
+        reader.pos != reader.end) return false;
+
+    std::vector<const Chunk*> strings;
+    bool extension_seen = false;
+    for (const Chunk& child : texture_chunk.children) {
+        if (child.type == kStruct) continue;
+        if (child.type == kString) {
+            strings.push_back(&child);
+        } else if (child.type == kExtension) {
+            if (extension_seen) return false;
+            extension_seen = true;
+        } else {
+            return false;
+        }
+    }
+    if (strings.size() != 2U) return false;
+    std::string mask_name;
+    return read_string_chunk(*strings[0], bytes, texture_name) &&
+           read_string_chunk(*strings[1], bytes, mask_name);
+}
+
 bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Material& material) {
+    if (chunk.type != kMaterial) return false;
     bool duplicate = false;
     const Chunk* structure = unique_child(chunk, kStruct, duplicate);
     if (duplicate || structure == nullptr) return false;
@@ -188,6 +239,21 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
         !r.f32(material.diffuse) || r.pos != r.end) return false;
     material.textured_marker = textured;
     material.textured = textured != 0U;
+
+    bool texture_seen = false;
+    bool extension_seen = false;
+    for (const Chunk& child : chunk.children) {
+        if (child.type == kStruct) continue;
+        if (child.type == kTexture) {
+            if (texture_seen || !read_texture(child, bytes, material.texture_name)) return false;
+            texture_seen = true;
+        } else if (child.type == kExtension) {
+            if (extension_seen) return false;
+            extension_seen = true;
+        } else {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -215,6 +281,10 @@ bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uin
             structure = &child;
         } else if (child.type == kMaterial) {
             material_chunks.push_back(&child);
+        } else {
+            error = DocumentError::InvalidMaterialList;
+            error_offset = child.header_offset;
+            return false;
         }
     }
     if (structure == nullptr) {
