@@ -236,31 +236,61 @@ bool is_valid_parameters_object(const std::string& json) {
     return JsonParser(json).parse_root_object();
 }
 
+std::string operation_id_for(const WorkingGeometry& working, const OperationRecord& record,
+                                std::uint64_t sequence) {
+    Sha256 hash;
+    hash.string(working.source_id);
+    hash.integer(sequence);
+    hash.integer(static_cast<std::uint8_t>(record.kind));
+    hash.string(record.operation_name);
+    hash.string(record.parameters_json);
+    hash.string(record.input_fingerprint);
+    hash.string(record.output_fingerprint);
+    hash.integer(static_cast<std::uint8_t>(record.coordinate_space_before));
+    hash.integer(static_cast<std::uint8_t>(record.transform_state_before));
+    hash.integer(static_cast<std::uint8_t>(record.coordinate_space_after));
+    hash.integer(static_cast<std::uint8_t>(record.transform_state_after));
+    return "op-" + hash.finish();
+}
+
 bool valid_provenance_chain(const WorkingGeometry& working) {
     if (working.source_id.empty() || working.revision_id.empty() ||
         working.content_fingerprint.empty() ||
         compute_geometry_fingerprint(working.geometry) != working.content_fingerprint) return false;
 
-    std::string expected_revision;
-    std::string expected_fingerprint;
     if (working.operation_history.empty()) {
-        expected_fingerprint = working.content_fingerprint;
-        expected_revision = revision_id(0, expected_fingerprint);
-    } else {
-        for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
-            const auto& record = working.operation_history[i];
-            if (record.operation_id.empty() || record.operation_name.empty() ||
-                record.input_fingerprint.empty() || record.output_fingerprint.empty() ||
-                record.revision_before.empty() || record.revision_after.empty()) return false;
-            if (i > 0 && (record.input_fingerprint != expected_fingerprint ||
-                          record.revision_before != expected_revision)) return false;
-            if (i == 0 && record.revision_before != revision_id(0, record.input_fingerprint)) return false;
-            expected_fingerprint = record.output_fingerprint;
-            expected_revision = record.revision_after;
-        }
+        return working.revision_id == revision_id(0, working.content_fingerprint,
+            working.coordinate_space, working.transform_state);
+    }
+
+    std::string expected_fingerprint = working.operation_history.front().input_fingerprint;
+    std::string expected_revision;
+    CoordinateSpace expected_space = working.operation_history.front().coordinate_space_before;
+    TransformState expected_transform = working.operation_history.front().transform_state_before;
+    if (expected_fingerprint.empty() || expected_revision.empty()) {
+        expected_revision = revision_id(0, expected_fingerprint, expected_space, expected_transform);
+    }
+
+    for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
+        const auto& record = working.operation_history[i];
+        const auto sequence = static_cast<std::uint64_t>(i) + 1u;
+        if (record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
+            record.input_fingerprint != expected_fingerprint ||
+            record.revision_before != expected_revision ||
+            record.coordinate_space_before != expected_space ||
+            record.transform_state_before != expected_transform ||
+            record.operation_id != operation_id_for(working, record, sequence) ||
+            record.revision_after != revision_id(sequence, record.output_fingerprint,
+                record.coordinate_space_after, record.transform_state_after)) return false;
+        expected_fingerprint = record.output_fingerprint;
+        expected_revision = record.revision_after;
+        expected_space = record.coordinate_space_after;
+        expected_transform = record.transform_state_after;
     }
     return expected_fingerprint == working.content_fingerprint &&
-           expected_revision == working.revision_id;
+           expected_revision == working.revision_id &&
+           expected_space == working.coordinate_space &&
+           expected_transform == working.transform_state;
 }
 
 }  // namespace
@@ -362,7 +392,7 @@ WorkingGeometry make_working_geometry(const SourceGeometry& source, CoordinateSp
     working.geometry = source.geometry();
     working.source_id = source.source_id();
     working.content_fingerprint = source.content_fingerprint();
-    working.revision_id = revision_id(0, working.content_fingerprint);
+    working.revision_id = revision_id(0, working.content_fingerprint, working.coordinate_space, working.transform_state);
     working.coordinate_space = coordinate_space;
     working.transform_state = TransformState::Unresolved;
     working.latest_validation.status = working.geometry.validation_status;
@@ -373,7 +403,7 @@ WorkingGeometry make_working_geometry(const SourceGeometry& source, CoordinateSp
 bool append_operation(WorkingGeometry& working, OperationKind kind,
                       const std::string& operation_name, const std::string& parameters_json,
                       CanonicalGeometry output_geometry, const DiagnosticLog& validation,
-                      std::string* error) {
+                      std::string* error, std::optional<CoordinateSpace> coordinate_space_after,\n                      std::optional<TransformState> transform_state_after) {
     const auto fail = [error](const char* message) {
         if (error != nullptr) *error = message;
         return false;
@@ -386,7 +416,7 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
         return fail("Validation summary does not match output geometry validation metadata");
     }
 
-    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
+    const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);\n    const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);\n    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
     const std::uint64_t sequence = static_cast<std::uint64_t>(working.operation_history.size()) + 1u;
     Sha256 operation_hash;
     operation_hash.string(working.source_id);
@@ -395,7 +425,7 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
     operation_hash.string(operation_name);
     operation_hash.string(parameters_json);
     operation_hash.string(working.content_fingerprint);
-    operation_hash.string(output_fingerprint);
+    operation_hash.string(output_fingerprint);\n    operation_hash.integer(static_cast<std::uint8_t>(working.coordinate_space));\n    operation_hash.integer(static_cast<std::uint8_t>(working.transform_state));\n    operation_hash.integer(static_cast<std::uint8_t>(next_coordinate_space));\n    operation_hash.integer(static_cast<std::uint8_t>(next_transform_state));
 
     OperationRecord record{};
     record.operation_id = "op-" + operation_hash.finish();
@@ -405,9 +435,9 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
     record.input_fingerprint = working.content_fingerprint;
     record.output_fingerprint = output_fingerprint;
     record.revision_before = working.revision_id;
-    record.revision_after = revision_id(sequence, output_fingerprint);
+    record.revision_after = revision_id(sequence, output_fingerprint, next_coordinate_space, next_transform_state);
     record.validation_status = validation.status;
-    record.validation_level = validation.level;
+    record.validation_level = validation.level;\n    record.coordinate_space_before = working.coordinate_space;\n    record.transform_state_before = working.transform_state;\n    record.coordinate_space_after = next_coordinate_space;\n    record.transform_state_after = next_transform_state;
 
     try {
         working.operation_history.reserve(working.operation_history.size() + 1);
