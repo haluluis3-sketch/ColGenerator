@@ -58,7 +58,13 @@ def main() -> int:
     merged["engine"] = dict(host["engine"])
     merged["stages"] = dict(host.get("stages", {}))
     merged["stages"].update(android.get("stages", {}))
-    merged["differences"] = list(host.get("differences", [])) + list(android.get("differences", []))
+    merged["differences"] = [
+        {**item, "provenance": item.get("provenance", "cpp_host")}
+        for item in host.get("differences", [])
+    ] + [
+        {**item, "provenance": item.get("provenance", "android_runtime")}
+        for item in android.get("differences", [])
+    ]
 
     if host["fixture"].get("sha256") != android["fixture"].get("sha256") or host["fixture"].get("byte_size") != android["fixture"].get("byte_size"):
         merged["differences"].append(mismatch(
@@ -92,7 +98,11 @@ def main() -> int:
             statuses[name] = "FAIL"
         else:
             statuses[name] = status
-    if any(status == "FAIL" for status in statuses.values()) or merged["differences"]:
+    critical_differences = [
+        item for item in merged["differences"]
+        if not isinstance(item, dict) or item.get("severity", "CRITICAL") == "CRITICAL"
+    ]
+    if any(status == "FAIL" for status in statuses.values()) or critical_differences:
         gate = "FAIL"
         message = "At least one required verification stage failed or reported a critical mismatch."
     elif all(status == "PASS" for status in statuses.values()):

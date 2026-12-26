@@ -96,6 +96,21 @@ class Differential:
                 )
 
 
+def combine_diagnostics(
+    upstream: list[dict[str, Any]], oracle: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Retain both diagnostic streams in deterministic source order."""
+    combined = [
+        {**item, "provenance": item.get("provenance", "cpp_host")}
+        for item in upstream
+    ]
+    combined.extend(
+        {**item, "provenance": "rwfury_compare", "reference": f"rwfury=={RW_FURY_VERSION}"}
+        for item in oracle
+    )
+    return combined
+
+
 def flatten_pairs(values: list[tuple[float, float]]) -> list[float]:
     return [component for pair in values for component in pair]
 
@@ -384,11 +399,8 @@ def main() -> int:
 
     # Preserve upstream C++ diagnostics; append oracle findings with provenance.
     upstream_differences = list(report.get("differences", []))
-    oracle_differences = [
-        {**item, "provenance": "rwfury_compare", "reference": f"rwfury=={RW_FURY_VERSION}"}
-        for item in identity_diff.differences + dff_diff.differences + col_diff.differences
-    ]
-    report["differences"] = upstream_differences + oracle_differences
+    oracle_differences = identity_diff.differences + dff_diff.differences + col_diff.differences
+    report["differences"] = combine_diagnostics(upstream_differences, oracle_differences)
     report["field_coverage"] = {
         "independent_dff": dff_diff.field_coverage,
         "independent_col3": col_diff.field_coverage,
@@ -406,7 +418,11 @@ def main() -> int:
             "cpp_value": statuses, "reference_value": sorted(valid_statuses),
             "provenance": "rwfury_compare",
         })
-    if any(status == "FAIL" for status in statuses) or report["differences"]:
+    critical_differences = [
+        item for item in report["differences"]
+        if not isinstance(item, dict) or item.get("severity", "CRITICAL") == "CRITICAL"
+    ]
+    if any(status == "FAIL" for status in statuses) or critical_differences:
         gate_status = "FAIL"
     elif all(status == "PASS" for status in statuses):
         gate_status = "PASS"

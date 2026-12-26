@@ -57,6 +57,15 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertEqual(2, len(diff.differences))
         self.assertEqual(["$.values[0]", "$.values[1]"], [item["path"] for item in diff.differences])
 
+    def test_upstream_and_oracle_diagnostics_are_both_retained(self):
+        cpp = [{"code": "CPP_WARN", "severity": "WARNING", "message": "upstream warning"}]
+        oracle = [{"code": "ORACLE_DIFF", "severity": "CRITICAL", "message": "oracle mismatch"}]
+        combined = compare.combine_diagnostics(cpp, oracle)
+        self.assertEqual(["CPP_WARN", "ORACLE_DIFF"], [item["code"] for item in combined])
+        self.assertEqual(["cpp_host", "rwfury_compare"], [item["provenance"] for item in combined])
+        self.assertEqual("rwfury==0.6.1", combined[1]["reference"])
+        self.assertNotIn("provenance", cpp[0])
+
 
 class ReleaseGateTests(unittest.TestCase):
     def setUp(self):
@@ -141,6 +150,21 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(0, self.run_merge())
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
         self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
+    def test_warning_diagnostic_is_preserved_without_failing_gate(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        host["differences"] = [{"code": "CPP_WARN", "severity": "WARNING"}]
+        self.write_reports(host, json.loads(self.android_path.read_text()))
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("PASS", result["release_gate"]["status"])
+        self.assertEqual("cpp_host", result["differences"][0]["provenance"])
+
+    def test_repeated_merge_is_deterministic(self):
+        self.assertEqual(0, self.run_merge())
+        first = self.output_path.read_bytes()
+        self.assertEqual(0, self.run_merge())
+        self.assertEqual(first, self.output_path.read_bytes())
 
     def test_unknown_schema_is_rejected(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
