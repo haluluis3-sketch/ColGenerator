@@ -23,7 +23,7 @@ CanonicalGeometry fixture() {
 
 void test_source_is_immutable_and_working_is_independent() {
     const auto source = geometry::make_source_geometry(
-        fixture(), SourceDescriptor{"fixture.dff", "external-sha256-if-known", 128, 0x1803ffffu});
+        fixture(), geometry::SourceDescriptor{"fixture.dff", "external-sha256-if-known", 128, 0x1803ffffu});
     const auto original_fingerprint = source.content_fingerprint();
     auto working = geometry::make_working_geometry(source);
 
@@ -50,7 +50,7 @@ void test_fingerprint_covers_normals_and_frame_transforms() {
 }
 
 void test_operation_history_is_linked_and_deterministic() {
-    const auto source = geometry::make_source_geometry(fixture(), SourceDescriptor{});
+    const auto source = geometry::make_source_geometry(fixture(), geometry::SourceDescriptor{});
     auto first = geometry::make_working_geometry(source);
     auto second = geometry::make_working_geometry(source);
     DiagnosticLog validation{};
@@ -76,7 +76,7 @@ void test_operation_history_is_linked_and_deterministic() {
 }
 
 void test_operation_rejects_noncanonical_parameters_and_invalid_final_output() {
-    const auto source = geometry::make_source_geometry(fixture(), SourceDescriptor{});
+    const auto source = geometry::make_source_geometry(fixture(), geometry::SourceDescriptor{});
     auto working = geometry::make_working_geometry(source);
     DiagnosticLog validation{};
     std::string error;
