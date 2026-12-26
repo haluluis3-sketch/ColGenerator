@@ -662,6 +662,21 @@ DffGeometryIntakeResult intake_dff_geometry(
         });
     }
 
+    const auto source_offset_u32 = [](std::size_t offset) noexcept {
+        return static_cast<std::uint32_t>(
+            std::min<std::size_t>(offset, std::numeric_limits<std::uint32_t>::max()));
+    };
+    if (canonical.traceability.rw_version != normalized_rw_version(clump->library_id) ||
+        canonical.traceability.chunk_offset != source_offset_u32(clump->header_offset)) {
+        return fail("DFF intake provenance parity check failed: CLUMP version or source offset changed during projection.");
+    }
+    for (std::size_t geometry_index = 0; geometry_index < geometry_chunks.size(); ++geometry_index) {
+        if (canonical.geometries[geometry_index].source_chunk_offset !=
+            source_offset_u32(geometry_chunks[geometry_index]->header_offset)) {
+            return fail("DFF intake provenance parity check failed: Geometry source chunk offset changed during projection.");
+        }
+    }
+
     if (!verify_projection(decoded.document, canonical)) {
         return fail("DFF intake projection parity check failed: SourceGeometry differs from decoded source data.");
     }
