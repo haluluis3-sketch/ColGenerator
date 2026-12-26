@@ -105,8 +105,37 @@ jobs:
           python -m json.tool build/native-tests/canonical-col3.json >/dev/null
 
       - name: Install pinned rwfury reference parser
-        if: ${{ inputs.real_dff_fixture_url != '' || inputs.real_col_fixture_url != '' }}
         run: python -m pip install --disable-pip-version-check --requirement tools/independent_oracle/requirements-rwfury.txt
+
+      - name: Verify rwfury source revision and audited API surface
+        run: |
+          python - <<'PY'
+          import dataclasses
+          import json
+          from importlib.metadata import distribution
+          from rwfury.col import ColFace
+          from rwfury.dff_parts.models import DffAtomic, DffFrame, DffGeometry, DffMaterial
+
+          expected_revision = "24d7460bf3ff1f8171d45e086774aba596fd3bed"
+          dist = distribution("rwfury")
+          assert dist.version == "0.6.1", dist.version
+          direct_url = json.loads(dist.read_text("direct_url.json") or "{}")
+          actual_revision = direct_url.get("vcs_info", {}).get("commit_id")
+          assert actual_revision == expected_revision, actual_revision
+          assert [field.name for field in dataclasses.fields(ColFace)] == [
+              "a", "b", "c", "material", "light"
+          ]
+          assert "morph_targets" in {field.name for field in dataclasses.fields(DffGeometry)}
+          assert "name" in {field.name for field in dataclasses.fields(DffFrame)}
+          assert "unused" not in {field.name for field in dataclasses.fields(DffAtomic)}
+          assert "texture_name" in {field.name for field in dataclasses.fields(DffMaterial)}
+          print(json.dumps({
+              "version": dist.version,
+              "source_revision": actual_revision,
+              "ColFace_fields": [field.name for field in dataclasses.fields(ColFace)],
+              "status": "PASS",
+          }, indent=2))
+          PY
 
       - name: Run rwfury DFF and COL3 differential verification
         if: ${{ inputs.real_dff_fixture_url != '' }}
