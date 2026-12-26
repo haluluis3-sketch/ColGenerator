@@ -67,7 +67,6 @@ def main() -> int:
                     "boxes": len(model.boxes),
                     "vertices": len(model.vertices),
                     "faces": len(model.faces),
-                    "face_groups": len(model.face_groups),
                     "shadow_vertices": len(model.shadow_vertices),
                     "shadow_faces": len(model.shadow_faces),
                 })
