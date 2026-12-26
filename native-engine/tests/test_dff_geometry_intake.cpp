@@ -43,7 +43,7 @@ Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
         while (payload.size() % 4U != 0U) payload.push_back(0U);
         return payload;
     };
-    Bytes texture_struct; u32(texture_struct,0x00000000U);
+    Bytes texture_struct; u32(texture_struct,0x00000102U);
     Bytes texture_payload;
     append(texture_payload,chunk(1U,texture_struct));
     append(texture_payload,chunk(2U,make_rw_string("concrete_wall")));
@@ -214,7 +214,11 @@ int main() {
             g.materials[0].renderware_flags == decoded.document.geometries[0].material_definitions[0].flags &&
             g.materials[0].source_reserved == 0x77U &&
             g.materials[0].texture_name == "concrete_wall" &&
+            g.materials[0].texture_mask_name == "concrete_wall_mask" &&
+            g.materials[0].texture_filter_addressing == 0x00000102U &&
             decoded.document.geometries[0].material_definitions[0].texture_name == "concrete_wall" &&
+            decoded.document.geometries[0].material_definitions[0].texture_mask_name == "concrete_wall_mask" &&
+            decoded.document.geometries[0].material_definitions[0].texture_filter_addressing == 0x00000102U &&
             g.materials[0].color_rgba == decoded.document.geometries[0].material_definitions[0].color_rgba &&
             g.materials[0].ambient == decoded.document.geometries[0].material_definitions[0].ambient &&
             g.geometries[0].material_slot_count == 2U &&
