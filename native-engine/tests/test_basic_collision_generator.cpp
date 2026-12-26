@@ -255,6 +255,47 @@ void test_explicit_surface_mapping_is_distinct_from_rw_material_and_category() {
            static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::Default));
 }
 
+void test_texture_name_infers_gta_physical_surface() {
+    auto input = make_open_plane();
+    input.triangle_material_indices = {0U, 0U};
+    colgen::MaterialRef material{};
+    material.material_index = 0U;
+    material.texture_name = "metal_chain_fence_diffuse";
+    input.materials = {material};
+    const auto g = reconstruct(input);
+
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.default_surface = colgen::GtaPhysicalSurfaceId::Default;
+    const auto out = colgen::col_geom::generate_basic_collision(g, config);
+    assert(out.ok && out.generated_faces == 2U);
+    for (const auto& face : out.col_model.faces) {
+        assert(face.surface.material ==
+               static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalChainFence));
+    }
+}
+
+void test_explicit_surface_override_precedes_texture_inference() {
+    auto input = make_open_plane();
+    input.triangle_material_indices = {0U, 0U};
+    colgen::MaterialRef material{};
+    material.material_index = 0U;
+    material.texture_name = "glass_window_diffuse";
+    input.materials = {material};
+    const auto g = reconstruct(input);
+
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.default_surface = colgen::GtaPhysicalSurfaceId::Default;
+    config.surface_classification.material_overrides = {
+        {0U, colgen::GtaPhysicalSurfaceId::WoodSolid}
+    };
+    const auto out = colgen::col_geom::generate_basic_collision(g, config);
+    assert(out.ok && out.generated_faces == 2U);
+    for (const auto& face : out.col_model.faces) {
+        assert(face.surface.material ==
+               static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
+    }
+}
+
 void test_duplicate_surface_override_keys_are_rejected() {
     auto input=make_open_plane();
     const auto g=reconstruct(input);
@@ -304,6 +345,8 @@ int main() {
     test_open_mesh_stays_faces();
     test_protected_opening_forces_mesh();
     test_explicit_surface_mapping_is_distinct_from_rw_material_and_category();
+    test_texture_name_infers_gta_physical_surface();
+    test_explicit_surface_override_precedes_texture_inference();
     test_duplicate_surface_override_keys_are_rejected();
     test_rejects_unsupported_and_empty();
     test_rejects_quantization_overflow();
