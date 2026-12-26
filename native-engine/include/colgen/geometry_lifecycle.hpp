@@ -123,7 +123,9 @@ struct CollisionGeometry {
     const std::string& parameters_json,
     CanonicalGeometry output_geometry,
     const DiagnosticLog& validation,
-    std::string* error = nullptr
+    std::string* error = nullptr,
+    std::optional<CoordinateSpace> coordinate_space_after = std::nullopt,
+    std::optional<TransformState> transform_state_after = std::nullopt
 );
 
 [[nodiscard]] std::optional<CollisionGeometry> make_collision_geometry(
