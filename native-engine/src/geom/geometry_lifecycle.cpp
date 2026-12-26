@@ -404,6 +404,19 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(static_cast<std::uint8_t>(frame.negative_determinant));
     }
 
+    hash.integer(static_cast<std::uint64_t>(geometry.geometries.size()));
+    for (const auto& geometry_ref : geometry.geometries) {
+        hash.integer(geometry_ref.geometry_index);
+        hash.integer(geometry_ref.first_vertex);
+        hash.integer(geometry_ref.vertex_count);
+        hash.integer(geometry_ref.first_triangle);
+        hash.integer(geometry_ref.triangle_count);
+        hash.integer(geometry_ref.source_chunk_offset);
+        hash.integer(static_cast<std::uint8_t>(geometry_ref.has_normals));
+        hash.integer(geometry_ref.uv_set_count);
+        hash.integer(static_cast<std::uint8_t>(geometry_ref.has_vertex_colors));
+    }
+
     hash.integer(static_cast<std::uint64_t>(geometry.atomics.size()));
     for (const auto& atomic : geometry.atomics) {
         hash.integer(atomic.atomic_index);
