@@ -1,11 +1,10 @@
 #include "colgen/geometry_lifecycle.hpp"
 
 #include <array>
-#include <cctype>
 #include <bit>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace colgen::geometry {
@@ -15,9 +14,9 @@ class Sha256 {
 public:
     void update(const void* data, std::size_t size) {
         const auto* bytes = static_cast<const std::uint8_t*>(data);
-        total_bytes_ += size;
+        total_bytes_ += static_cast<std::uint64_t>(size);
         while (size > 0) {
-            const std::size_t count = (size < block_.size() - used_) ? size : block_.size() - used_;
+            const std::size_t count = size < block_.size() - used_ ? size : block_.size() - used_;
             std::memcpy(block_.data() + used_, bytes, count);
             used_ += count;
             bytes += count;
@@ -45,19 +44,22 @@ public:
         update(value.data(), value.size());
     }
 
-    void real(double value) { integer(std::bit_cast<std::uint64_t>(value)); }
+    void real(double value) {
+        integer(std::bit_cast<std::uint64_t>(value));
+    }
 
     std::string finish() {
         const std::uint64_t bit_length = total_bytes_ * 8u;
-        const std::uint8_t marker = 0x80;
+        const std::uint8_t marker = 0x80u;
         update(&marker, 1);
         const std::uint8_t zero = 0;
         while (used_ != 56) update(&zero, 1);
-        std::array<std::uint8_t, 8> length{};
-        for (std::size_t i = 0; i < length.size(); ++i) {
-            length[7 - i] = static_cast<std::uint8_t>((bit_length >> (i * 8u)) & 0xffu);
+
+        std::array<std::uint8_t, 8> encoded_length{};
+        for (std::size_t i = 0; i < encoded_length.size(); ++i) {
+            encoded_length[7 - i] = static_cast<std::uint8_t>((bit_length >> (i * 8u)) & 0xffu);
         }
-        update(length.data(), length.size());
+        update(encoded_length.data(), encoded_length.size());
 
         char output[65]{};
         for (std::size_t i = 0; i < state_.size(); ++i) {
@@ -92,23 +94,28 @@ private:
                        static_cast<std::uint32_t>(block[offset + 3]);
         }
         for (std::size_t i = 16; i < words.size(); ++i) {
-            const auto s0 = rotate_right(words[i-15],7) ^ rotate_right(words[i-15],18) ^ (words[i-15] >> 3u);
-            const auto s1 = rotate_right(words[i-2],17) ^ rotate_right(words[i-2],19) ^ (words[i-2] >> 10u);
-            words[i] = words[i-16] + s0 + words[i-7] + s1;
+            const auto s0 = rotate_right(words[i - 15], 7) ^
+                            rotate_right(words[i - 15], 18) ^ (words[i - 15] >> 3u);
+            const auto s1 = rotate_right(words[i - 2], 17) ^
+                            rotate_right(words[i - 2], 19) ^ (words[i - 2] >> 10u);
+            words[i] = words[i - 16] + s0 + words[i - 7] + s1;
         }
-        auto a=state_[0], b=state_[1], c=state_[2], d=state_[3];
-        auto e=state_[4], f=state_[5], g=state_[6], h=state_[7];
+
+        auto a = state_[0], b = state_[1], c = state_[2], d = state_[3];
+        auto e = state_[4], f = state_[5], g = state_[6], h = state_[7];
         for (std::size_t i = 0; i < words.size(); ++i) {
-            const auto s1=rotate_right(e,6)^rotate_right(e,11)^rotate_right(e,25);
-            const auto choice=(e&f)^(~e&g);
-            const auto temp1=h+s1+choice+k[i]+words[i];
-            const auto s0=rotate_right(a,2)^rotate_right(a,13)^rotate_right(a,22);
-            const auto majority=(a&b)^(a&c)^(b&c);
-            const auto temp2=s0+majority;
-            h=g; g=f; f=e; e=d+temp1; d=c; c=b; b=a; a=temp1+temp2;
+            const auto s1 = rotate_right(e, 6) ^ rotate_right(e, 11) ^ rotate_right(e, 25);
+            const auto choice = (e & f) ^ (~e & g);
+            const auto temp1 = h + s1 + choice + k[i] + words[i];
+            const auto s0 = rotate_right(a, 2) ^ rotate_right(a, 13) ^ rotate_right(a, 22);
+            const auto majority = (a & b) ^ (a & c) ^ (b & c);
+            const auto temp2 = s0 + majority;
+            h = g; g = f; f = e; e = d + temp1;
+            d = c; c = b; b = a; a = temp1 + temp2;
         }
-        state_[0]+=a; state_[1]+=b; state_[2]+=c; state_[3]+=d;
-        state_[4]+=e; state_[5]+=f; state_[6]+=g; state_[7]+=h;
+
+        state_[0] += a; state_[1] += b; state_[2] += c; state_[3] += d;
+        state_[4] += e; state_[5] += f; state_[6] += g; state_[7] += h;
     }
 
     std::array<std::uint32_t, 8> state_ = {
@@ -121,115 +128,145 @@ private:
 };
 
 void hash_vec3(Sha256& hash, const Vec3d& value) {
-    hash.real(value.x); hash.real(value.y); hash.real(value.z);
+    hash.real(value.x);
+    hash.real(value.y);
+    hash.real(value.z);
 }
 
-std::string revision_id(std::uint64_t revision, const std::string& fingerprint, CoordinateSpace coordinate_space, TransformState transform_state) {
+std::string revision_id(std::uint64_t revision, const std::string& fingerprint,
+                        CoordinateSpace coordinate_space, TransformState transform_state) {
     char prefix[24]{};
     std::snprintf(prefix, sizeof(prefix), "rev-%08llx-",
                   static_cast<unsigned long long>(revision));
-    return std::string(prefix) + fingerprint + "-" + std::to_string(static_cast<unsigned>(coordinate_space)) + "-" + std::to_string(static_cast<unsigned>(transform_state));
+    return std::string(prefix) + fingerprint + "-" +
+           std::to_string(static_cast<unsigned>(coordinate_space)) + "-" +
+           std::to_string(static_cast<unsigned>(transform_state));
 }
 
 class JsonParser {
 public:
     explicit JsonParser(const std::string& input) : text_(input) {}
+
     bool parse_root_object() {
         skip();
-        if (!object(0)) return false;
+        if (!parse_object(0)) return false;
         skip();
-        return pos_ == text_.size();
+        return position_ == text_.size();
     }
+
 private:
     void skip() {
-        while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\n' ||
-               text_[pos_] == '\r' || text_[pos_] == '\t')) ++pos_;
+        while (position_ < text_.size() &&
+               (text_[position_] == ' ' || text_[position_] == '\n' ||
+                text_[position_] == '\r' || text_[position_] == '\t')) {
+            ++position_;
+        }
     }
-    bool take(char c) {
+
+    bool consume(char expected) {
         skip();
-        if (pos_ >= text_.size() || text_[pos_] != c) return false;
-        ++pos_;
+        if (position_ >= text_.size() || text_[position_] != expected) return false;
+        ++position_;
         return true;
     }
-    bool string() {
-        if (!take('"')) return false;
-        while (pos_ < text_.size()) {
-            unsigned char c = static_cast<unsigned char>(text_[pos_++]);
-            if (c == '"') return true;
-            if (c < 0x20u) return false;
-            if (c == '\\') {
-                if (pos_ >= text_.size()) return false;
-                char e = text_[pos_++];
-                if (e == 'u') {
-                    for (int i=0;i<4;++i)
-                        if (pos_ >= text_.size() || !std::isxdigit(static_cast<unsigned char>(text_[pos_++]))) return false;
-                } else if (e != '"' && e != '\\' && e != '/' && e != 'b' && e != 'f' &&
-                           e != 'n' && e != 'r' && e != 't') return false;
+
+    bool parse_string() {
+        if (!consume('"')) return false;
+        while (position_ < text_.size()) {
+            const auto ch = static_cast<unsigned char>(text_[position_++]);
+            if (ch == '"') return true;
+            if (ch < 0x20u) return false;
+            if (ch == '\\') {
+                if (position_ >= text_.size()) return false;
+                const char escaped = text_[position_++];
+                if (escaped == 'u') {
+                    for (int i = 0; i < 4; ++i) {
+                        if (position_ >= text_.size() ||
+                            !std::isxdigit(static_cast<unsigned char>(text_[position_++]))) return false;
+                    }
+                } else if (escaped != '"' && escaped != '\\' && escaped != '/' &&
+                           escaped != 'b' && escaped != 'f' && escaped != 'n' &&
+                           escaped != 'r' && escaped != 't') {
+                    return false;
+                }
             }
         }
         return false;
     }
-    bool number() {
-        if (pos_ < text_.size() && text_[pos_] == '-') ++pos_;
-        if (pos_ >= text_.size()) return false;
-        if (text_[pos_] == '0') ++pos_;
-        else {
-            if (text_[pos_] < '1' || text_[pos_] > '9') return false;
-            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
+
+    bool parse_number() {
+        if (position_ < text_.size() && text_[position_] == '-') ++position_;
+        if (position_ >= text_.size()) return false;
+        if (text_[position_] == '0') {
+            ++position_;
+        } else {
+            if (text_[position_] < '1' || text_[position_] > '9') return false;
+            while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9') ++position_;
         }
-        if (pos_ < text_.size() && text_[pos_] == '.') {
-            ++pos_; std::size_t digits=pos_;
-            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
-            if (digits == pos_) return false;
+        if (position_ < text_.size() && text_[position_] == '.') {
+            ++position_;
+            const auto digits = position_;
+            while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9') ++position_;
+            if (digits == position_) return false;
         }
-        if (pos_ < text_.size() && (text_[pos_] == 'e' || text_[pos_] == 'E')) {
-            ++pos_;
-            if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) ++pos_;
-            std::size_t digits=pos_;
-            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
-            if (digits == pos_) return false;
+        if (position_ < text_.size() && (text_[position_] == 'e' || text_[position_] == 'E')) {
+            ++position_;
+            if (position_ < text_.size() && (text_[position_] == '+' || text_[position_] == '-')) ++position_;
+            const auto digits = position_;
+            while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9') ++position_;
+            if (digits == position_) return false;
         }
         return true;
     }
-    bool literal(const char* value) {
-        std::size_t n=std::strlen(value);
-        if (text_.compare(pos_,n,value)!=0) return false;
-        pos_+=n; return true;
+
+    bool parse_literal(const char* literal) {
+        const std::size_t length = std::strlen(literal);
+        if (text_.compare(position_, length, literal) != 0) return false;
+        position_ += length;
+        return true;
     }
-    bool value(unsigned depth) {
+
+    bool parse_value(unsigned depth) {
         if (depth > 128) return false;
         skip();
-        if (pos_ >= text_.size()) return false;
-        char c=text_[pos_];
-        if (c=='"') return string();
-        if (c=='{') return object(depth+1);
-        if (c=='[') return array(depth+1);
-        if (c=='t') return literal("true");
-        if (c=='f') return literal("false");
-        if (c=='n') return literal("null");
-        if (c=='-' || (c>='0' && c<='9')) return number();
+        if (position_ >= text_.size()) return false;
+        const char ch = text_[position_];
+        if (ch == '"') return parse_string();
+        if (ch == '{') return parse_object(depth + 1);
+        if (ch == '[') return parse_array(depth + 1);
+        if (ch == 't') return parse_literal("true");
+        if (ch == 'f') return parse_literal("false");
+        if (ch == 'n') return parse_literal("null");
+        if (ch == '-' || (ch >= '0' && ch <= '9')) return parse_number();
         return false;
     }
-    bool object(unsigned depth) {
-        if (depth > 128 || !take('{')) return false;
-        skip(); if (take('}')) return true;
+
+    bool parse_object(unsigned depth) {
+        if (depth > 128 || !consume('{')) return false;
+        skip();
+        if (consume('}')) return true;
         do {
-            if (!string() || !take(':') || !value(depth+1)) return false;
-            skip(); if (take('}')) return true;
-        } while (take(','));
+            if (!parse_string() || !consume(':') || !parse_value(depth + 1)) return false;
+            skip();
+            if (consume('}')) return true;
+        } while (consume(','));
         return false;
     }
-    bool array(unsigned depth) {
-        if (depth > 128 || !take('[')) return false;
-        skip(); if (take(']')) return true;
+
+    bool parse_array(unsigned depth) {
+        if (depth > 128 || !consume('[')) return false;
+        skip();
+        if (consume(']')) return true;
         do {
-            if (!value(depth+1)) return false;
-            skip(); if (take(']')) return true;
-        } while (take(','));
+            if (!parse_value(depth + 1)) return false;
+            skip();
+            if (consume(']')) return true;
+        } while (consume(','));
         return false;
     }
+
     const std::string& text_;
-    std::size_t pos_=0;
+    std::size_t position_ = 0;
 };
 
 bool is_valid_parameters_object(const std::string& json) {
@@ -237,7 +274,7 @@ bool is_valid_parameters_object(const std::string& json) {
 }
 
 std::string operation_id_for(const WorkingGeometry& working, const OperationRecord& record,
-                                std::uint64_t sequence) {
+                             std::uint64_t sequence) {
     Sha256 hash;
     hash.string(working.source_id);
     hash.integer(sequence);
@@ -256,7 +293,9 @@ std::string operation_id_for(const WorkingGeometry& working, const OperationReco
 bool valid_provenance_chain(const WorkingGeometry& working) {
     if (working.source_id.empty() || working.revision_id.empty() ||
         working.content_fingerprint.empty() ||
-        compute_geometry_fingerprint(working.geometry) != working.content_fingerprint) return false;
+        compute_geometry_fingerprint(working.geometry) != working.content_fingerprint) {
+        return false;
+    }
 
     if (working.operation_history.empty()) {
         return working.revision_id == revision_id(0, working.content_fingerprint,
@@ -264,12 +303,10 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
     }
 
     std::string expected_fingerprint = working.operation_history.front().input_fingerprint;
-    std::string expected_revision;
     CoordinateSpace expected_space = working.operation_history.front().coordinate_space_before;
     TransformState expected_transform = working.operation_history.front().transform_state_before;
-    if (expected_fingerprint.empty() || expected_revision.empty()) {
-        expected_revision = revision_id(0, expected_fingerprint, expected_space, expected_transform);
-    }
+    if (expected_fingerprint.empty()) return false;
+    std::string expected_revision = revision_id(0, expected_fingerprint, expected_space, expected_transform);
 
     for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
         const auto& record = working.operation_history[i];
@@ -282,12 +319,15 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
             record.transform_state_before != expected_transform ||
             record.operation_id != operation_id_for(working, record, sequence) ||
             record.revision_after != revision_id(sequence, record.output_fingerprint,
-                record.coordinate_space_after, record.transform_state_after)) return false;
+                record.coordinate_space_after, record.transform_state_after)) {
+            return false;
+        }
         expected_fingerprint = record.output_fingerprint;
         expected_revision = record.revision_after;
         expected_space = record.coordinate_space_after;
         expected_transform = record.transform_state_after;
     }
+
     return expected_fingerprint == working.content_fingerprint &&
            expected_revision == working.revision_id &&
            expected_space == working.coordinate_space &&
@@ -300,8 +340,10 @@ SourceGeometry::SourceGeometry(std::shared_ptr<const CanonicalGeometry> geometry
                                SourceDescriptor descriptor,
                                std::string source_id,
                                std::string content_fingerprint)
-    : geometry_(std::move(geometry)), descriptor_(std::move(descriptor)),
-      source_id_(std::move(source_id)), content_fingerprint_(std::move(content_fingerprint)) {}
+    : geometry_(std::move(geometry)),
+      descriptor_(std::move(descriptor)),
+      source_id_(std::move(source_id)),
+      content_fingerprint_(std::move(content_fingerprint)) {}
 
 std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     Sha256 hash;
@@ -316,9 +358,10 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     for (const auto& normal : geometry.normals) hash_vec3(hash, normal);
 
     hash.integer(static_cast<std::uint64_t>(geometry.triangles.size()));
-    for (std::size_t i = 0; i < geometry.triangles.size(); ++i) {
-        const auto& triangle = geometry.triangles[i];
-        hash.integer(triangle.i0); hash.integer(triangle.i1); hash.integer(triangle.i2);
+    for (const auto& triangle : geometry.triangles) {
+        hash.integer(triangle.i0);
+        hash.integer(triangle.i1);
+        hash.integer(triangle.i2);
     }
     hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_indices.size()));
     for (const auto material : geometry.triangle_material_indices) hash.integer(material);
@@ -327,25 +370,38 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
 
     hash.integer(static_cast<std::uint64_t>(geometry.frames.size()));
     for (const auto& frame : geometry.frames) {
-        hash.integer(frame.frame_id); hash.integer(frame.parent_frame_id); hash.string(frame.name);
-        for (double value : frame.local_transform.m) hash.real(value);
-        for (double value : frame.world_transform.m) hash.real(value);
+        hash.integer(frame.frame_id);
+        hash.integer(frame.parent_frame_id);
+        hash.string(frame.name);
+        for (const double value : frame.local_transform.m) hash.real(value);
+        for (const double value : frame.world_transform.m) hash.real(value);
         hash.integer(static_cast<std::uint8_t>(frame.negative_determinant));
     }
+
     hash.integer(static_cast<std::uint64_t>(geometry.atomics.size()));
     for (const auto& atomic : geometry.atomics) {
-        hash.integer(atomic.atomic_index); hash.integer(atomic.frame_id); hash.integer(atomic.geometry_index);
+        hash.integer(atomic.atomic_index);
+        hash.integer(atomic.frame_id);
+        hash.integer(atomic.geometry_index);
     }
+
     hash.integer(static_cast<std::uint64_t>(geometry.materials.size()));
     for (const auto& material : geometry.materials) {
-        hash.integer(material.material_index); hash.string(material.texture_name);
+        hash.integer(material.material_index);
+        hash.string(material.texture_name);
         hash.integer(static_cast<std::uint8_t>(material.has_alpha));
     }
 
     hash.integer(static_cast<std::uint8_t>(geometry.bounds_aabb.valid));
-    if (geometry.bounds_aabb.valid) { hash_vec3(hash, geometry.bounds_aabb.min); hash_vec3(hash, geometry.bounds_aabb.max); }
+    if (geometry.bounds_aabb.valid) {
+        hash_vec3(hash, geometry.bounds_aabb.min);
+        hash_vec3(hash, geometry.bounds_aabb.max);
+    }
     hash.integer(static_cast<std::uint8_t>(geometry.bounds_sphere.valid));
-    if (geometry.bounds_sphere.valid) { hash_vec3(hash, geometry.bounds_sphere.center); hash.real(geometry.bounds_sphere.radius); }
+    if (geometry.bounds_sphere.valid) {
+        hash_vec3(hash, geometry.bounds_sphere.center);
+        hash.real(geometry.bounds_sphere.radius);
+    }
 
     const auto& topology = geometry.topology;
     hash.integer(static_cast<std::uint8_t>(topology.has_degenerate_triangles));
@@ -359,17 +415,27 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     for (const auto& opening : topology.protected_openings) {
         hash.string(opening.opening_id);
         hash.integer(static_cast<std::uint8_t>(opening.bounds.valid));
-        if (opening.bounds.valid) { hash_vec3(hash, opening.bounds.min); hash_vec3(hash, opening.bounds.max); }
+        if (opening.bounds.valid) {
+            hash_vec3(hash, opening.bounds.min);
+            hash_vec3(hash, opening.bounds.max);
+        }
         hash.real(opening.min_clearance);
         hash.integer(static_cast<std::uint8_t>(opening.ambiguous));
         hash.integer(static_cast<std::uint8_t>(opening.status));
     }
+
     hash.integer(static_cast<std::uint64_t>(geometry.geometric_facts.size()));
-    for (const auto& fact : geometry.geometric_facts) { hash.string(fact.fact_id); hash.string(fact.description); }
+    for (const auto& fact : geometry.geometric_facts) {
+        hash.string(fact.fact_id);
+        hash.string(fact.description);
+    }
     hash.integer(static_cast<std::uint64_t>(geometry.functional_inferences.size()));
     for (const auto& inference : geometry.functional_inferences) {
-        hash.string(inference.inference_id); hash.real(inference.confidence); hash.string(inference.rationale);
+        hash.string(inference.inference_id);
+        hash.real(inference.confidence);
+        hash.string(inference.rationale);
     }
+
     hash.string(geometry.traceability.source_name);
     hash.integer(geometry.traceability.rw_version);
     hash.integer(geometry.traceability.chunk_offset);
@@ -386,6 +452,7 @@ SourceGeometry make_source_geometry(CanonicalGeometry geometry, SourceDescriptor
     identity.integer(descriptor.source_byte_size);
     identity.integer(descriptor.rw_version);
     const std::string source_id = "src-" + identity.finish();
+
     auto immutable = std::make_shared<const CanonicalGeometry>(std::move(geometry));
     return SourceGeometry(std::move(immutable), std::move(descriptor), source_id, fingerprint);
 }
@@ -395,9 +462,10 @@ WorkingGeometry make_working_geometry(const SourceGeometry& source, CoordinateSp
     working.geometry = source.geometry();
     working.source_id = source.source_id();
     working.content_fingerprint = source.content_fingerprint();
-    working.revision_id = revision_id(0, working.content_fingerprint, working.coordinate_space, working.transform_state);
     working.coordinate_space = coordinate_space;
     working.transform_state = TransformState::Unresolved;
+    working.revision_id = revision_id(0, working.content_fingerprint,
+                                      working.coordinate_space, working.transform_state);
     working.latest_validation.status = working.geometry.validation_status;
     working.latest_validation.level = working.geometry.validation_level;
     return working;
@@ -406,51 +474,63 @@ WorkingGeometry make_working_geometry(const SourceGeometry& source, CoordinateSp
 bool append_operation(WorkingGeometry& working, OperationKind kind,
                       const std::string& operation_name, const std::string& parameters_json,
                       CanonicalGeometry output_geometry, const DiagnosticLog& validation,
-                      std::string* error, std::optional<CoordinateSpace> coordinate_space_after,\n                      std::optional<TransformState> transform_state_after) {
+                      std::string* error, std::optional<CoordinateSpace> coordinate_space_after,
+                      std::optional<TransformState> transform_state_after) {
     const auto fail = [error](const char* message) {
         if (error != nullptr) *error = message;
         return false;
     };
+
+    if (static_cast<std::uint8_t>(kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild)) {
+        return fail("Operation kind is outside the supported enum range");
+    }
     if (operation_name.empty()) return fail("Operation name must not be empty");
-    if (!is_valid_parameters_object(parameters_json)) return fail("Operation parameters must be a valid JSON object");
-    if (!valid_provenance_chain(working)) return fail("Working geometry provenance or revision chain is inconsistent");
+    if (!is_valid_parameters_object(parameters_json)) {
+        return fail("Operation parameters must be a valid JSON object");
+    }
+    if (!valid_provenance_chain(working)) {
+        return fail("Working geometry provenance or revision chain is inconsistent");
+    }
     if (validation.status != output_geometry.validation_status ||
         validation.level != output_geometry.validation_level) {
         return fail("Validation summary does not match output geometry validation metadata");
     }
 
-    const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);\n    const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);\n    DiagnosticLog validation_copy = validation;\n    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
-    const std::uint64_t sequence = static_cast<std::uint64_t>(working.operation_history.size()) + 1u;
-    Sha256 operation_hash;
-    operation_hash.string(working.source_id);
-    operation_hash.integer(sequence);
-    operation_hash.integer(static_cast<std::uint8_t>(kind));
-    operation_hash.string(operation_name);
-    operation_hash.string(parameters_json);
-    operation_hash.string(working.content_fingerprint);
-    operation_hash.string(output_fingerprint);\n    operation_hash.integer(static_cast<std::uint8_t>(working.coordinate_space));\n    operation_hash.integer(static_cast<std::uint8_t>(working.transform_state));\n    operation_hash.integer(static_cast<std::uint8_t>(next_coordinate_space));\n    operation_hash.integer(static_cast<std::uint8_t>(next_transform_state));
+    const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);
+    const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);
+    DiagnosticLog next_validation = validation;
+    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
+    const auto sequence = static_cast<std::uint64_t>(working.operation_history.size()) + 1u;
 
     OperationRecord record{};
-    record.operation_id = "op-" + operation_hash.finish();
     record.kind = kind;
     record.operation_name = operation_name;
     record.parameters_json = parameters_json;
     record.input_fingerprint = working.content_fingerprint;
     record.output_fingerprint = output_fingerprint;
     record.revision_before = working.revision_id;
-    record.revision_after = revision_id(sequence, output_fingerprint, next_coordinate_space, next_transform_state);
+    record.revision_after = revision_id(sequence, output_fingerprint,
+                                        next_coordinate_space, next_transform_state);
     record.validation_status = validation.status;
-    record.validation_level = validation.level;\n    record.coordinate_space_before = working.coordinate_space;\n    record.transform_state_before = working.transform_state;\n    record.coordinate_space_after = next_coordinate_space;\n    record.transform_state_after = next_transform_state;
+    record.validation_level = validation.level;
+    record.coordinate_space_before = working.coordinate_space;
+    record.transform_state_before = working.transform_state;
+    record.coordinate_space_after = next_coordinate_space;
+    record.transform_state_after = next_transform_state;
+    record.operation_id = operation_id_for(working, record, sequence);
 
     try {
         working.operation_history.reserve(working.operation_history.size() + 1);
     } catch (...) {
         return fail("Unable to reserve operation history storage");
     }
+
     working.geometry = std::move(output_geometry);
     working.content_fingerprint = output_fingerprint;
     working.revision_id = record.revision_after;
-    working.latest_validation = validation;
+    working.latest_validation = std::move(next_validation);
+    working.coordinate_space = next_coordinate_space;
+    working.transform_state = next_transform_state;
     working.operation_history.push_back(std::move(record));
     if (error != nullptr) error->clear();
     return true;
@@ -460,14 +540,27 @@ std::optional<CollisionGeometry> make_collision_geometry(
     const WorkingGeometry& working, ValidationStatus validation_status,
     ValidationLevel validation_level) {
     if (!valid_provenance_chain(working) || working.geometry.vertices.empty() ||
-        working.geometry.triangles.empty()) return std::nullopt;
+        working.geometry.triangles.empty() || working.operation_history.empty()) {
+        return std::nullopt;
+    }
+
+    const auto& final_operation = working.operation_history.back();
+    if (final_operation.kind != OperationKind::Validation ||
+        final_operation.input_fingerprint != working.content_fingerprint ||
+        final_operation.output_fingerprint != working.content_fingerprint) {
+        return std::nullopt;
+    }
     if (validation_status != working.latest_validation.status ||
         validation_level != working.latest_validation.level ||
         validation_status != working.geometry.validation_status ||
-        validation_level != working.geometry.validation_level) return std::nullopt;
+        validation_level != working.geometry.validation_level) {
+        return std::nullopt;
+    }
     if (validation_status != ValidationStatus::Valid &&
         validation_status != ValidationStatus::ValidWithWarnings &&
-        validation_status != ValidationStatus::EngineVerified) return std::nullopt;
+        validation_status != ValidationStatus::EngineVerified) {
+        return std::nullopt;
+    }
 
     CollisionGeometry collision{};
     collision.geometry = working.geometry;
@@ -476,6 +569,9 @@ std::optional<CollisionGeometry> make_collision_geometry(
     collision.content_fingerprint = working.content_fingerprint;
     collision.validation_status = validation_status;
     collision.validation_level = validation_level;
+    collision.coordinate_space = working.coordinate_space;
+    collision.transform_state = working.transform_state;
+    collision.operation_history = working.operation_history;
     return collision;
 }
 
