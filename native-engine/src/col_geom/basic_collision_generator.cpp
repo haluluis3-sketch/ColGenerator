@@ -447,6 +447,11 @@ BasicCollisionResult generate_basic_collision(
                     radius = std::max(radius, length(subtract(geometry.vertices[index], center)));
                 }
             }
+            // The COL model bounds must contain the whole collision sphere,
+            // not merely the source mesh AABB. A sphere around an icosphere or
+            // other rounded shell can extend beyond each source-axis bound.
+            expand(overall, {center.x - radius, center.y - radius, center.z - radius});
+            expand(overall, {center.x + radius, center.y + radius, center.z + radius});
             model.spheres.push_back({
                 {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)},
                 static_cast<float>(radius),
