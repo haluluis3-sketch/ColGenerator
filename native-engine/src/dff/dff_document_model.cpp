@@ -177,15 +177,16 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
     if (duplicate || structure == nullptr) return false;
     Reader r{bytes};
     if (!payload(*structure, bytes, r)) return false;
-    std::uint32_t unused = 0, textured = 0;
+    std::uint32_t textured = 0;
     if (!r.u32(material.flags)) return false;
     for (std::uint8_t& channel : material.color_rgba) {
         if (!r.can(1U)) return false;
         channel = bytes[r.pos++];
     }
-    if (!r.u32(unused) || !r.u32(textured) ||
+    if (!r.u32(material.reserved) || !r.u32(textured) ||
         !r.f32(material.ambient) || !r.f32(material.specular) ||
         !r.f32(material.diffuse) || r.pos != r.end) return false;
+    material.textured_marker = textured;
     material.textured = textured != 0U;
     return true;
 }
@@ -550,7 +551,7 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         if (atomic_struct_duplicate || atomic_struct == nullptr ||
             !payload(*atomic_struct, bytes, atomic_reader) ||
             !atomic_reader.u32(atomic.frame_index) || !atomic_reader.u32(atomic.geometry_index) ||
-            !atomic_reader.u32(atomic.flags) || !atomic_reader.u32(unused) ||
+            !atomic_reader.u32(atomic.flags) || !atomic_reader.u32(atomic.reserved) ||
             atomic_reader.pos != atomic_reader.end) {
             return fail(DocumentError::InvalidAtomic, atomic_chunk->header_offset,
                         "ATOMIC STRUCT must contain exactly four 32-bit fields.");
