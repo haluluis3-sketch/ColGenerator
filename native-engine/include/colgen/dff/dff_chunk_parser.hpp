@@ -60,6 +60,7 @@ struct GeometryLimits {
     std::size_t max_indices = 12'000'000U;
     std::size_t max_mesh_splits = 1'000'000U;
     std::size_t max_uv_sets = 8U;
+    std::size_t max_morph_targets = 64U;
 };
 
 struct MorphTarget {
