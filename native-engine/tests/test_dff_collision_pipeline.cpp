@@ -62,7 +62,10 @@ Bytes light_chunk() {
 Bytes make_dff(bool barrio3b_light_frame_regression = false,
                std::uint32_t atomic_frame_index = 0U,
                bool repeated_atomic = false,
-               bool nested_rotated_frame = false) {
+               bool nested_rotated_frame = false,
+               bool tiny_triangle = false,
+               bool second_material = false,
+               std::uint32_t bin_mesh_material_index = 0U) {
     Bytes frame_struct;
     if (nested_rotated_frame) {
         // Parent rotates +90 degrees around Z and translates +10 on X.
@@ -117,9 +120,12 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     for (float value : {0.F,0.F,0.F,1.F}) f32(geometry_struct, value);
     u32(geometry_struct, 1U);
     u32(geometry_struct, 0U);
-    for (float value : {0.F,0.F,0.F, 1.F,0.F,0.F, 0.F,1.F,0.F}) {
-        f32(geometry_struct, value);
-    }
+    const float source_positions[] = {
+        0.F, 0.F, 0.F,
+        tiny_triangle ? 0.001F : 1.F, 0.F, 0.F,
+        0.F, tiny_triangle ? 0.001F : 1.F, 0.F
+    };
+    for (const float value : source_positions) f32(geometry_struct, value);
 
     Bytes material_struct;
     u32(material_struct, 0U);
@@ -130,18 +136,20 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     f32(material_struct, 1.F);
     f32(material_struct, 1.F);
     Bytes material_list_struct;
-    u32(material_list_struct, 1U);
+    u32(material_list_struct, second_material ? 2U : 1U);
     u32(material_list_struct, 0xffffffffU);
+    if (second_material) u32(material_list_struct, 0xffffffffU);
     Bytes material_list_payload;
     append(material_list_payload, chunk(1U, material_list_struct));
     append(material_list_payload, chunk(7U, chunk(1U, material_struct)));
+    if (second_material) append(material_list_payload, chunk(7U, chunk(1U, material_struct)));
 
     Bytes bin_mesh;
     u32(bin_mesh, 0U);
     u32(bin_mesh, 1U);
     u32(bin_mesh, 3U);
     u32(bin_mesh, 3U);
-    u32(bin_mesh, 0U);
+    u32(bin_mesh, bin_mesh_material_index);
     u32(bin_mesh, 0U);
     u32(bin_mesh, 1U);
     u32(bin_mesh, 2U);
@@ -251,6 +259,27 @@ int main() {
                      nested_readback.model.bounds_max.y < 1.01F,
                      "Nested Frame parent rotation and child translation compose into the expected world-space bounds");
     }
+
+    const Bytes source_second_material = make_dff(false, 0U, false, false, false, true, 1U);
+    const auto second_material_generated = colgen::dff::generate_col_from_dff(
+        source_second_material, "second_rw_material", 46U);
+    ok &= expect(second_material_generated.ok, second_material_generated.error.c_str());
+    if (second_material_generated.ok) {
+        const auto second_material_readback = colgen::col::read_col_buffer(
+            second_material_generated.col_bytes.data(), second_material_generated.col_bytes.size());
+        ok &= expect(second_material_readback.ok &&
+                     second_material_readback.model.faces.size() == 1U &&
+                     second_material_readback.model.faces[0].surface.material == 0U,
+                     "RenderWare material definition ordinal 1 is not misused as GTA physical surface ID; explicit Default surface 0 is emitted");
+    }
+
+    const Bytes tiny_triangle = make_dff(false, 0U, false, false, true);
+    const auto tiny_triangle_rejected = colgen::dff::generate_col_from_dff(
+        tiny_triangle, "quantization_collapse_fixture", 47U);
+    ok &= expect(!tiny_triangle_rejected.ok &&
+                 tiny_triangle_rejected.error.find("ERR_COL_FACE_QUANTIZATION") != std::string::npos &&
+                 tiny_triangle_rejected.error.find("Recovery:") != std::string::npos,
+                 "triangle collapse during COL fixed-point quantization fails with diagnostic ID and recovery guidance");
 
     const Bytes barrio3b_reduced = make_dff(true, 0U);
     const auto barrio3b_generated = colgen::dff::generate_col_from_dff(
