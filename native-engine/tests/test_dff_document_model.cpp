@@ -1,6 +1,7 @@
 #include "colgen/dff/dff_document_model.hpp"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -28,11 +29,16 @@ bool expect(bool value, const char* message) {
     if (!value) std::cerr << "FAIL: " << message << '\n';
     return value;
 }
-Bytes frame(std::int32_t parent) {
+Bytes frame_raw(std::int32_t parent, std::uint32_t px, std::uint32_t py,
+                std::uint32_t pz, std::uint32_t flags) {
     Bytes p;
-    for (float v : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 0.F,0.F,0.F}) f32(p, v);
-    u32(p, static_cast<std::uint32_t>(parent)); u32(p, 0U);
+    for (float v : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F}) f32(p, v);
+    u32(p, px); u32(p, py); u32(p, pz);
+    u32(p, static_cast<std::uint32_t>(parent)); u32(p, flags);
     return p;
+}
+Bytes frame(std::int32_t parent) {
+    return frame_raw(parent, 0U, 0U, 0U, 0U);
 }
 Bytes material() {
     Bytes p;
@@ -101,11 +107,23 @@ Bytes camera_chunk() {
 Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
                  bool invalid_triangle_material = false, bool invalid_material_reference = false,
                  bool invalid_bin_mesh_material = false, std::uint32_t light_count = 0U,
-                 std::uint32_t camera_count = 0U, bool bad_attachment_frame = false) {
+                 std::uint32_t camera_count = 0U, bool bad_attachment_frame = false,
+                 bool barrio3b_light_frame_regression = false) {
     Bytes frame_struct;
-    u32(frame_struct, 2U);
-    append(frame_struct, frame(cycle ? 1 : -1));
-    append(frame_struct, frame(0));
+    if (barrio3b_light_frame_regression) {
+        // Reduced structural fixture from barrio3b_lae.dff (SHA-256:
+        // 2f85548bf5cc02153fb1cb472963a1f8a67bb6cf22c49f1972a53d4136cd5396).
+        // It preserves the real 3-frame/2-Light arrangement and the exact
+        // raw position bit patterns, without checking the source asset in.
+        u32(frame_struct, 3U);
+        append(frame_struct, frame_raw(-1, 0U, 0U, 0U, 0x00020003U));
+        append(frame_struct, frame_raw(0, 0xf6184066U, 0x0009c02fU, 0x000c0000U, 3U));
+        append(frame_struct, frame_raw(0, 0xffff0000U, 0xffff0000U, 0xffff0000U, 3U));
+    } else {
+        u32(frame_struct, 2U);
+        append(frame_struct, frame(cycle ? 1 : -1));
+        append(frame_struct, frame(0));
+    }
 
     Bytes geometry_list_struct;
     u32(geometry_list_struct, 1U);
@@ -114,7 +132,7 @@ Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
     append(geometry_list_payload, geometry(invalid_triangle_material, invalid_material_reference, invalid_bin_mesh_material));
 
     Bytes atomic_struct;
-    u32(atomic_struct, bad_atomic_frame ? 8U : 1U);
+    u32(atomic_struct, barrio3b_light_frame_regression ? 0U : (bad_atomic_frame ? 8U : 1U));
     u32(atomic_struct, 0U); u32(atomic_struct, 0U); u32(atomic_struct, 0U);
 
     Bytes clump_struct;
@@ -126,7 +144,8 @@ Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
     append(clump_payload, chunk(20U, chunk(1U, atomic_struct)));
     for (std::uint32_t i = 0; i < light_count; ++i) {
         Bytes frame_reference;
-        u32(frame_reference, bad_attachment_frame ? 8U : 1U);
+        u32(frame_reference, barrio3b_light_frame_regression ? (i + 1U) :
+                             (bad_attachment_frame ? 8U : 1U));
         append(clump_payload, chunk(1U, frame_reference));
         append(clump_payload, light_chunk());
     }
@@ -242,6 +261,34 @@ int main() {
         }
     } else {
         ok &= expect(false, "synthetic clump with light/camera chunks parses recursively");
+    }
+
+    const Bytes barrio3b_reduced = make_clump(false, false, false, false, false, 2U, 0U, false, true);
+    const auto barrio3b_tree = colgen::dff::parse_dff_chunks(barrio3b_reduced);
+    ok &= expect(barrio3b_tree.ok(), "reduced barrio3b_lae DFF structure parses");
+    if (barrio3b_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(
+            barrio3b_tree.roots.front(), barrio3b_reduced);
+        ok &= expect(result.ok(),
+                     "non-finite Light-only FrameList transforms are retained without rejecting the DFF document");
+        if (result.ok()) {
+            ok &= expect(result.document.frames.size() == 3U,
+                         "barrio3b regression retains all three FrameList records");
+            ok &= expect(result.document.atomics.size() == 1U &&
+                         result.document.atomics[0].frame_index == 0U,
+                         "barrio3b regression Atomic references the valid root frame");
+            ok &= expect(result.document.light_frame_indices.size() == 2U &&
+                         result.document.light_frame_indices[0] == 1U &&
+                         result.document.light_frame_indices[1] == 2U,
+                         "barrio3b regression retains both Light attachment references");
+            ok &= expect(result.document.frames[1].transform_finite,
+                         "large but finite Light frame values are preserved as finite");
+            ok &= expect(!result.document.frames[2].transform_finite &&
+                         result.document.frames[2].first_non_finite_component == 9U &&
+                         result.document.frames[2].first_non_finite_bits == 0xffff0000U &&
+                         std::bit_cast<std::uint32_t>(result.document.frames[2].position[0]) == 0xffff0000U,
+                         "NaN Light frame position is preserved with its exact component and raw bits");
+        }
     }
 
     const Bytes bad_light_frame = make_clump(false, false, false, false, false, 1U, 0U, true);

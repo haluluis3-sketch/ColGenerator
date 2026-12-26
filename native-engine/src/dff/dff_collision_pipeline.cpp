@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -87,6 +89,23 @@ double determinant(const Transform& t) {
 
 bool finite(const colgen::Vec3d& v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+std::string non_finite_frame_message(std::size_t index, const Frame& frame) {
+    static constexpr const char* component_names[] = {
+        "right.x", "right.y", "right.z",
+        "up.x", "up.y", "up.z",
+        "at.x", "at.y", "at.z",
+        "position.x", "position.y", "position.z"
+    };
+    const std::uint32_t component = frame.first_non_finite_component;
+    const char* component_name = component < 12U ? component_names[component] : "unknown";
+    std::ostringstream message;
+    message << "Atomic FrameList transform is non-finite at frame " << index
+            << ", component " << component_name << ", raw=0x"
+            << std::uppercase << std::hex << std::setw(8) << std::setfill('0')
+            << frame.first_non_finite_bits << ".";
+    return message.str();
 }
 
 bool build_world_transform(std::size_t index, const std::vector<Frame>& frames,
@@ -185,11 +204,28 @@ DffCollisionPipelineResult generate_col_from_dff(
         }
     }
 
+    // Only frames used by collision Atomics (and their parent chains) need a
+    // usable world transform. Light/camera attachment frames are retained and
+    // structurally validated by the document decoder, but do not participate
+    // in collision geometry and must not block an otherwise valid static mesh.
     std::vector<Transform> world(document.frames.size());
     std::vector<std::uint8_t> transform_state(document.frames.size(), 0U);
-    for (std::size_t i = 0; i < document.frames.size(); ++i) {
-        if (!build_world_transform(i, document.frames, world, transform_state)) {
-            return failure("Transform FrameList singular, non-finite, atau tidak valid.");
+    for (const Atomic& atomic : document.atomics) {
+        if (atomic.frame_index >= document.frames.size()) {
+            return failure("Atomic frame index is outside FrameList.");
+        }
+        std::size_t current = atomic.frame_index;
+        while (true) {
+            const Frame& frame = document.frames[current];
+            if (!frame.transform_finite) {
+                return failure(non_finite_frame_message(current, frame));
+            }
+            if (frame.parent_index < 0) break;
+            current = static_cast<std::size_t>(frame.parent_index);
+        }
+        if (!build_world_transform(atomic.frame_index, document.frames, world, transform_state)) {
+            return failure("Atomic FrameList world transform is singular or numerically invalid at frame " +
+                           std::to_string(atomic.frame_index) + ".");
         }
     }
 

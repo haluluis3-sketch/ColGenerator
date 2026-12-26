@@ -51,6 +51,12 @@ struct Frame {
     std::array<float, 3> position{};
     std::int32_t parent_index = -1;
     std::uint32_t flags = 0;
+
+    // Keep the source values intact. Consumers validate transforms only when
+    // a frame participates in collision geometry (Atomic + parent chain).
+    bool transform_finite = true;
+    std::uint32_t first_non_finite_component = 0xffffffffU;
+    std::uint32_t first_non_finite_bits = 0U;
 };
 
 struct Material {

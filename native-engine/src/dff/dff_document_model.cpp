@@ -1,6 +1,7 @@
 #include "colgen/dff/dff_document_model.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -42,11 +43,15 @@ struct Reader {
         std::memcpy(&v, &raw, sizeof(v));
         return true;
     }
-    bool f32(float& v) {
+    bool raw_f32(float& v, std::uint32_t* raw_value = nullptr) {
         std::uint32_t raw = 0;
         if (!u32(raw)) return false;
         std::memcpy(&v, &raw, sizeof(v));
-        return std::isfinite(v);
+        if (raw_value != nullptr) *raw_value = raw;
+        return true;
+    }
+    bool f32(float& v) {
+        return raw_f32(v) && std::isfinite(v);
     }
     bool skip(std::size_t n) {
         if (!can(n)) return false;
@@ -443,14 +448,24 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
     result.document.frames.reserve(frame_count);
     for (std::uint32_t i = 0; i < frame_count; ++i) {
         Frame frame;
-        for (float& v : frame.right) if (!frame_reader.f32(v))
-            return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame basis contains invalid floats.");
-        for (float& v : frame.up) if (!frame_reader.f32(v))
-            return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame basis contains invalid floats.");
-        for (float& v : frame.at) if (!frame_reader.f32(v))
-            return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame basis contains invalid floats.");
-        for (float& v : frame.position) if (!frame_reader.f32(v))
-            return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame position contains invalid floats.");
+        const std::array<float*, 12> transform_values{
+            &frame.right[0], &frame.right[1], &frame.right[2],
+            &frame.up[0], &frame.up[1], &frame.up[2],
+            &frame.at[0], &frame.at[1], &frame.at[2],
+            &frame.position[0], &frame.position[1], &frame.position[2]
+        };
+        for (std::uint32_t component = 0; component < transform_values.size(); ++component) {
+            std::uint32_t raw = 0U;
+            if (!frame_reader.raw_f32(*transform_values[component], &raw)) {
+                return fail(DocumentError::InvalidFrameList, frame_reader.pos,
+                            "Frame transform record is truncated.");
+            }
+            if (!std::isfinite(*transform_values[component]) && frame.transform_finite) {
+                frame.transform_finite = false;
+                frame.first_non_finite_component = component;
+                frame.first_non_finite_bits = raw;
+            }
+        }
         if (!frame_reader.i32(frame.parent_index) || !frame_reader.u32(frame.flags))
             return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame parent/flags are truncated.");
         result.document.frames.push_back(frame);

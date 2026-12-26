@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -36,14 +37,46 @@ bool expect(bool value, const char* message) {
     return value;
 }
 
-Bytes make_dff() {
+Bytes frame_raw(std::int32_t parent, std::uint32_t px, std::uint32_t py,
+                std::uint32_t pz, std::uint32_t flags) {
+    Bytes record;
+    for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F}) f32(record, value);
+    u32(record, px); u32(record, py); u32(record, pz);
+    u32(record, static_cast<std::uint32_t>(parent));
+    u32(record, flags);
+    return record;
+}
+
+Bytes light_chunk() {
+    Bytes light_struct;
+    f32(light_struct, 200.F);
+    f32(light_struct, 1.F); f32(light_struct, 1.F); f32(light_struct, 1.F);
+    f32(light_struct, 0.F);
+    u32(light_struct, 0x00800003U);
+    Bytes payload;
+    append(payload, chunk(1U, light_struct));
+    append(payload, chunk(3U, {}));
+    return chunk(18U, payload);
+}
+
+Bytes make_dff(bool barrio3b_light_frame_regression = false,
+               std::uint32_t atomic_frame_index = 0U) {
     Bytes frame_struct;
-    u32(frame_struct, 1U);
-    for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 10.F,0.F,0.F}) {
-        f32(frame_struct, value);
+    if (barrio3b_light_frame_regression) {
+        // Reduced FrameList/Light structure from barrio3b_lae.dff. The frame
+        // records use the source file's raw position bit patterns.
+        u32(frame_struct, 3U);
+        append(frame_struct, frame_raw(-1, std::bit_cast<std::uint32_t>(10.F), 0U, 0U, 0x00020003U));
+        append(frame_struct, frame_raw(0, 0xf6184066U, 0x0009c02fU, 0x000c0000U, 3U));
+        append(frame_struct, frame_raw(0, 0xffff0000U, 0xffff0000U, 0xffff0000U, 3U));
+    } else {
+        u32(frame_struct, 1U);
+        for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 10.F,0.F,0.F}) {
+            f32(frame_struct, value);
+        }
+        u32(frame_struct, 0xffffffffU);
+        u32(frame_struct, 0U);
     }
-    u32(frame_struct, 0xffffffffU);
-    u32(frame_struct, 0U);
 
     Bytes geometry_struct;
     u16(geometry_struct, 0U);
@@ -102,20 +135,28 @@ Bytes make_dff() {
     append(geometry_list_payload, chunk(15U, geometry_payload));
 
     Bytes atomic_struct;
-    u32(atomic_struct, 0U);
+    u32(atomic_struct, atomic_frame_index);
     u32(atomic_struct, 0U);
     u32(atomic_struct, 0U);
     u32(atomic_struct, 0U);
 
     Bytes clump_struct;
     u32(clump_struct, 1U);
-    u32(clump_struct, 0U);
+    u32(clump_struct, barrio3b_light_frame_regression ? 2U : 0U);
     u32(clump_struct, 0U);
     Bytes clump_payload;
     append(clump_payload, chunk(1U, clump_struct));
     append(clump_payload, chunk(14U, chunk(1U, frame_struct)));
     append(clump_payload, chunk(26U, geometry_list_payload));
     append(clump_payload, chunk(20U, chunk(1U, atomic_struct)));
+    if (barrio3b_light_frame_regression) {
+        for (std::uint32_t frame_index : {1U, 2U}) {
+            Bytes frame_reference;
+            u32(frame_reference, frame_index);
+            append(clump_payload, chunk(1U, frame_reference));
+            append(clump_payload, light_chunk());
+        }
+    }
     return chunk(16U, clump_payload);
 }
 }  // namespace
@@ -142,6 +183,30 @@ int main() {
                          "Atomic frame translation is applied to generated collision");
         }
     }
+
+    const Bytes barrio3b_reduced = make_dff(true, 0U);
+    const auto barrio3b_generated = colgen::dff::generate_col_from_dff(
+        barrio3b_reduced, "barrio3b_lae_reduced_fixture", 43U);
+    ok &= expect(barrio3b_generated.ok,
+                 barrio3b_generated.error.c_str());
+    if (barrio3b_generated.ok) {
+        ok &= expect(barrio3b_generated.input_vertices == 3U &&
+                     barrio3b_generated.input_triangles == 1U,
+                     "Light-only non-finite frames do not affect Atomic collision geometry");
+        const auto barrio3b_readback = colgen::col::read_col_buffer(
+            barrio3b_generated.col_bytes.data(), barrio3b_generated.col_bytes.size());
+        ok &= expect(barrio3b_readback.ok && barrio3b_readback.model.bounds_min.x > 9.9F,
+                     "collision from valid Atomic frame remains finite and preserves its transform");
+    }
+
+    const Bytes atomic_uses_nan_frame = make_dff(true, 2U);
+    const auto nan_atomic_rejected = colgen::dff::generate_col_from_dff(
+        atomic_uses_nan_frame, "invalid_atomic_frame");
+    ok &= expect(!nan_atomic_rejected.ok &&
+                 nan_atomic_rejected.error.find("frame 2") != std::string::npos &&
+                 nan_atomic_rejected.error.find("position.x") != std::string::npos &&
+                 nan_atomic_rejected.error.find("0xFFFF0000") != std::string::npos,
+                 "non-finite frame is rejected with index, component, and exact raw bits when consumed by an Atomic");
 
     const Bytes invalid{0U, 1U, 2U};
     const auto rejected = colgen::dff::generate_col_from_dff(invalid, "invalid");
