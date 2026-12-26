@@ -1,0 +1,58 @@
+# rwparser audit and ColGenerator adaptation
+
+## Scope and source snapshot
+
+Audited the supplied `rwparser-main.zip` archive for Lime-blur/rwparser. The archive identifies itself as a source snapshot dated 2025-10-25. Its top-level `LICENSE` is Apache License 2.0. The project README describes an Android library for RenderWare DFF/TXD parsing and DFF-to-GLTF conversion.
+
+This first integration deliberately does **not** vendor the upstream implementation wholesale. The ColGenerator native engine now contains an independently implemented, bounded RenderWare chunk-tree reader. It establishes a safe structural boundary before any upstream format-specific geometry decoder is adapted.
+
+## Upstream components reviewed
+
+- `rwparser/src/main/cpp/renderware/renderware.h` and `renderware.cpp`: chunk identifiers, `HeaderInfo`, primitive stream readers, and version decoding.
+- `rwparser/src/main/cpp/renderware/dffread.cpp`: Clump, Frame, Geometry, Material, Texture, and extension parsing.
+- `oglnative.cpp`, `ps2native.cpp`, and `xboxnative.cpp`: platform-specific native geometry paths.
+- `modelparse.cpp`: JNI file-path-based text dump API.
+- `modelconvert.cpp`: JNI GLTF conversion API.
+- `utils/jniutils.cpp` and `utils/utils.cpp`: JNI string and stream helpers.
+- `rwparser/src/main/cpp/CMakeLists.txt`, `.gitmodules`, and module Gradle build: native build and submodule requirements.
+
+## Concrete audit findings
+
+1. **Chunk header reads are not exact-read checked.** `HeaderInfo::read` reads 12 bytes and checks `eof()`, but does not verify `gcount() == 12`. A short header must be rejected explicitly.
+2. **Nested parsing is not bounded by the parent chunk end.** DFF readers use `seekg`, `tellg`, and stream reads while relying on declared lengths. A malformed child can move the stream beyond the enclosing chunk unless every operation is checked against a parent boundary.
+3. **File-controlled counts drive allocations.** For example, `Geometry::read` resizes arrays from `vertexCount`, `triangleCount`, and material counts before proving the corresponding payload bytes exist or remain within configured resource limits.
+4. **Several stream reads are not checked immediately.** Truncated vertex, UV, face, skin, native geometry, and extension payloads can leave partially initialized model state.
+5. **JNI string ownership is incomplete in the upstream helper.** `jniutils::to_char_ptr` returns `GetStringUTFChars` without a corresponding `ReleaseStringUTFChars` in the shown JNI entry points.
+6. **Fatal process termination exists in parser code.** `ChunkNotFound` calls `exit(1)`; a library parser must return a structured error instead of terminating the host application.
+7. **Build reproducibility is incomplete from the supplied archive.** The CMake file unconditionally calls `add_subdirectory(dff_converter)`, and `.gitmodules` points to `SimoSbara/dff_converter`, but the supplied ZIP contains an empty submodule directory. Its source and license therefore need a separate pinned audit before conversion code can be included.
+8. **The current public Kotlin API is path-oriented and output-oriented.** It writes textual dumps or GLTF files. ColGenerator needs a typed geometry result and a SAF `Uri` import layer; this adapter is not present in the upstream public API.
+
+## Current ColGenerator adaptation
+
+Added `colgen::dff::parse_dff_chunks` under `native-engine`.
+
+- Reads 12-byte RenderWare chunk headers explicitly as little-endian fields.
+- Checks each payload against the enclosing chunk boundary before calculating its end offset.
+- Recurses only into known RenderWare container chunk types; STRUCT and unknown chunks remain opaque leaves.
+- Retains unknown chunk IDs and absolute offsets so later decoders can inspect supported extensions without losing source positions.
+- Enforces configurable file-size, chunk-count, and nesting-depth limits.
+- Requires exactly one top-level CLUMP for a DFF parse result.
+- Returns structured errors and offsets; never exits the process.
+- Is registered as `colgen_dff` and has a dedicated CTest executable.
+
+## Explicit non-claims
+
+This stage is a **bounded chunk-tree parser**, not a complete DFF decoder. It does not yet decode frame transforms, geometry arrays, material references, bin-mesh indices, skin data, or OGL/PS2/Xbox native payloads. It does not yet connect Android SAF to JNI. No GTA SA DFF compatibility claim should be made until real files from the intended game/platform are covered by fixtures and the extracted geometry is checked against the native engine.
+
+## Next adaptation sequence
+
+1. Add byte-buffer/stream input and SAF-to-native bridge without requiring a persistent user-visible filesystem path.
+2. Decode the non-native Geometry STRUCT and BinMesh plugin with parent-bound reads and checked multiplication before allocation.
+3. Resolve FrameList, GeometryList, Atomic, and Material references into a typed DFF document model.
+4. Adapt native geometry plugins by platform, starting only with a platform for which verified fixtures exist.
+5. Map validated mesh data into `CanonicalGeometry` and run reconstruction/structural analysis.
+6. Add provenance-recorded real DFF fixtures, malformed-file tests, sanitizer runs, and Android ARM64 device tests.
+
+## Licensing and provenance
+
+The supplied rwparser archive contains an Apache-2.0 license. This commit does not copy its parser implementation; it records the audit and adds a separately authored bounded chunk reader. Before importing upstream source files, preserve required notices and verify the licenses of all transitive components, especially the missing `dff_converter` submodule and the `rwtools` code referenced by the upstream README.
