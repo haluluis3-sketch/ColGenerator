@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace colgen::dff {
@@ -161,7 +160,7 @@ bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uin
     Reader r{bytes};
     std::uint32_t count = 0;
     if (!payload(*structure, bytes, r) || !r.u32(count) ||
-        count > limit || count > std::numeric_limits<std::size_t>::max() / 4U ||
+        count > limit || static_cast<std::size_t>(count) > (r.end - r.pos) / 4U ||
         !r.can(static_cast<std::size_t>(count) * 4U) ||
         r.pos + static_cast<std::size_t>(count) * 4U != r.end) {
         error = DocumentError::InvalidMaterialList;
@@ -281,7 +280,7 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
     if (frame_struct_duplicate || frame_struct == nullptr ||
         !payload(*frame_struct, bytes, frame_reader) ||
         !frame_reader.u32(frame_count) || frame_count > document_limits.max_frames ||
-        frame_count > std::numeric_limits<std::size_t>::max() / 56U ||
+        static_cast<std::size_t>(frame_count) > (frame_reader.end - frame_reader.pos) / 56U ||
         !frame_reader.can(static_cast<std::size_t>(frame_count) * 56U) ||
         frame_reader.pos + static_cast<std::size_t>(frame_count) * 56U != frame_reader.end) {
         return fail(DocumentError::InvalidFrameList, frame_list->header_offset,
