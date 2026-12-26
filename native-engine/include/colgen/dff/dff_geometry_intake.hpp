@@ -7,7 +7,6 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <vector>
 
 namespace colgen::dff {
 
@@ -15,10 +14,6 @@ struct DffGeometryIntakeResult {
     bool ok = false;
     std::string error;
     std::shared_ptr<const geometry::SourceGeometry> source;
-    // Keep only lightweight scene metadata here. The decoded Geometry payloads
-    // are projected into SourceGeometry and are not duplicated in this result.
-    std::vector<Frame> frames;
-    std::vector<Atomic> atomics;
     std::uint32_t geometry_count = 0;
     std::uint32_t atomic_count = 0;
 };
