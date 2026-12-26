@@ -112,6 +112,38 @@ void test_protected_opening_forces_mesh() {
     assert(out.generated_spheres == 0u);
 }
 
+void test_explicit_surface_mapping_is_distinct_from_rw_material_and_category() {
+    auto input=make_open_plane();
+    input.triangle_material_indices={42u,43u};
+    const auto g=reconstruct(input);
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.object_category=colgen::ObjectCategory::Fence;
+    config.surface_classification.default_surface=colgen::GtaPhysicalSurfaceId::Default;
+    config.surface_classification.material_overrides={
+        {42u,colgen::GtaPhysicalSurfaceId::WoodSolid}
+    };
+    const auto out=colgen::col_geom::generate_basic_collision(g,config);
+    assert(out.ok && out.generated_faces==2u);
+    assert(out.col_model.faces[0].surface.material==
+           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
+    assert(out.col_model.faces[1].surface.material==
+           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::Default));
+}
+
+void test_duplicate_surface_override_keys_are_rejected() {
+    auto input=make_open_plane();
+    const auto g=reconstruct(input);
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.material_overrides={
+        {1u,colgen::GtaPhysicalSurfaceId::WoodSolid},
+        {1u,colgen::GtaPhysicalSurfaceId::MetalGate}
+    };
+    const auto out=colgen::col_geom::generate_basic_collision(g,config);
+    assert(!out.ok);
+    assert(!out.diagnostics.errors.empty());
+    assert(out.diagnostics.errors.front().error_id=="ERR_COLGEN_SURFACE_CLASSIFICATION");
+}
+
 void test_rejects_unsupported_and_empty() {
     colgen::CanonicalGeometry unsupported{};
     unsupported.geometry_kind = colgen::GeometryKind::NativeGeometry;
@@ -142,6 +174,8 @@ int main() {
     test_sphere_primitive_roundtrip();
     test_open_mesh_stays_faces();
     test_protected_opening_forces_mesh();
+    test_explicit_surface_mapping_is_distinct_from_rw_material_and_category();
+    test_duplicate_surface_override_keys_are_rejected();
     test_rejects_unsupported_and_empty();
     test_rejects_quantization_overflow();
     return 0;
