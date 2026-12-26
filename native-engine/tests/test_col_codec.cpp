@@ -94,6 +94,22 @@ void quant() {
     assert(!bad.within_range&&bad.overflow_vertex_count==1);
 }
 
+void rejects_invalid_quantization_config() {
+    auto model = sample(ColTargetFormat::Col3);
+    col::ColWriteConfig config{};
+    config.max_quantization_error_eq = -0.001;
+    auto negative = col::write_col_model(model, config);
+    assert(!negative.ok);
+    assert(!negative.diagnostics.errors.empty());
+    assert(negative.diagnostics.errors.back().error_id == "ERR_COL_QUANTIZATION_CONFIG");
+
+    config.max_quantization_error_eq = std::numeric_limits<double>::quiet_NaN();
+    auto non_finite = col::write_col_model(model, config);
+    assert(!non_finite.ok);
+    assert(!non_finite.diagnostics.errors.empty());
+    assert(non_finite.diagnostics.errors.back().error_id == "ERR_COL_QUANTIZATION_CONFIG");
+}
+
 void rejects_quantization_collapsed_faces() {
     auto m=sample(ColTargetFormat::Col3);
     m.bounds_min={-1,-1,-1};
@@ -235,6 +251,7 @@ int main() {
     header_layout(ColTargetFormat::Col2);
     header_layout(ColTargetFormat::Col3);
     quant();
+    rejects_invalid_quantization_config();
     rejects_quantization_collapsed_faces();
     rejects_collapsed_shadow_faces();
     rejects();
