@@ -17,7 +17,7 @@ void append(Bytes& o,const Bytes& v) { o.insert(o.end(),v.begin(),v.end()); }
 Bytes make_fixture() {
     Bytes fs; u32(fs,1U);
     for(float v:{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F}) f32(fs,v);
-    u32(fs,0xffffffffU); u32(fs,0U);
+    u32(fs,0xffffffffU); u32(fs,0x55U);
     Bytes gs; u16(gs,0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
     for(std::uint8_t v:{255U,128U,64U,255U, 10U,20U,30U,255U, 1U,2U,3U,255U}) gs.push_back(v);
     for(float v:{0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
@@ -34,9 +34,12 @@ Bytes make_fixture() {
     Bytes ext; append(ext,chunk(0x50eU,bm));
     Bytes gp; append(gp,chunk(1U,gs)); append(gp,chunk(8U,mlp)); append(gp,chunk(3U,ext));
     Bytes gls; u32(gls,2U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp)); append(glp,chunk(15U,gp));
-    Bytes as; u32(as,0U); u32(as,0U); u32(as,0U); u32(as,0U); Bytes as2; u32(as2,0U); u32(as2,1U); u32(as2,0U); u32(as2,0U);
-    Bytes cs; u32(cs,2U); u32(cs,0U); u32(cs,0U);
-    Bytes cp; append(cp,chunk(1U,cs)); append(cp,chunk(14U,chunk(1U,fs))); append(cp,chunk(26U,glp)); append(cp,chunk(20U,chunk(1U,as))); append(cp,chunk(20U,chunk(1U,as2)));
+    Bytes as; u32(as,0U); u32(as,0U); u32(as,0x11U); u32(as,0U);
+    Bytes as2; u32(as2,0U); u32(as2,1U); u32(as2,0x22U); u32(as2,0U);
+    Bytes as3; u32(as3,0U); u32(as3,0U); u32(as3,0x33U); u32(as3,0U);
+    Bytes cs; u32(cs,3U); u32(cs,0U); u32(cs,0U);
+    Bytes cp; append(cp,chunk(1U,cs)); append(cp,chunk(14U,chunk(1U,fs))); append(cp,chunk(26U,glp));
+    append(cp,chunk(20U,chunk(1U,as))); append(cp,chunk(20U,chunk(1U,as2))); append(cp,chunk(20U,chunk(1U,as3)));
     return chunk(16U,cp);
 }
 bool expect(bool v,const char* m) { if(!v) std::cerr<<"FAIL: "<<m<<"\n"; return v; }
@@ -44,7 +47,17 @@ bool expect(bool v,const char* m) { if(!v) std::cerr<<"FAIL: "<<m<<"\n"; return 
 int main() {
     const Bytes bytes=make_fixture();
     const auto result=colgen::dff::intake_dff_geometry(bytes,"intake_fixture.dff");
+    const auto parsed=colgen::dff::parse_dff_chunks(bytes);
+    const colgen::dff::Chunk* clump=nullptr;
+    if(parsed.ok()) {
+        for(const auto& root:parsed.roots) if(root.type==16U) clump=&root;
+    }
+    const auto decoded=(clump!=nullptr)
+        ? colgen::dff::decode_dff_document(*clump,bytes)
+        : colgen::dff::DocumentResult{};
     bool ok=true;
+    ok &= expect(parsed.ok() && clump!=nullptr && decoded.ok(),
+        "Independent parser/document decode is available for exact intake parity checks");
     ok &= expect(result.ok && result.source!=nullptr,"DFF parser creates an immutable M1 source");
     if(result.ok && result.source) {
         const auto& source=*result.source;
@@ -56,10 +69,14 @@ int main() {
         ok &= expect(g.geometries[0].vertex_count==3U && g.geometries[0].triangle_count==1U &&
             g.geometries[1].first_vertex==3U && g.geometries[1].first_triangle==1U,
             "Per-Geometry vertex and triangle source ranges are retained");
-        ok &= expect(g.atomics.size()==2U && g.atomics[0].atomic_index==0U &&
+        ok &= expect(g.atomics.size()==3U && g.atomics[0].atomic_index==0U &&
             g.atomics[0].geometry_index==0U && g.atomics[0].frame_id==0 &&
-            g.atomics[1].atomic_index==1U && g.atomics[1].geometry_index==1U,
-            "Every Atomic-to-Geometry and Frame identity is retained");
+            g.atomics[0].source_flags==0x11U &&
+            g.atomics[1].atomic_index==1U && g.atomics[1].geometry_index==1U &&
+            g.atomics[1].source_flags==0x22U &&
+            g.atomics[2].atomic_index==2U && g.atomics[2].geometry_index==0U &&
+            g.atomics[2].source_flags==0x33U,
+            "Every Atomic identity, flags, and repeated Geometry reference are retained");
         ok &= expect(g.vertices.size()==6U && g.vertices[1].x==1.0 && g.vertices[2].y==1.0 &&
             g.vertices[4].x==1.0 && g.vertices[5].y==1.0,
             "Source positions exactly match both decoded Geometry arrays");
@@ -67,8 +84,8 @@ int main() {
             g.triangles[0].i1==1U && g.triangles[0].i2==2U &&
             g.triangles[1].i0==3U && g.triangles[1].i1==4U && g.triangles[1].i2==5U,
             "BinMesh triangle indices exactly match both decoded Geometry arrays");
-        const auto& decoded0=result.decoded_document.geometries[0].data;
-        const auto& decoded1=result.decoded_document.geometries[1].data;
+        const auto& decoded0=decoded.document.geometries[0].data;
+        const auto& decoded1=decoded.document.geometries[1].data;
         bool positions_match = decoded0.morph_targets[0].positions_xyz.size() == 9U &&
             decoded1.morph_targets[0].positions_xyz.size() == 9U;
         for (std::size_t i = 0; positions_match && i < 9U; i += 3U) {
@@ -82,8 +99,28 @@ int main() {
         ok &= expect(positions_match,
             "Every SourceGeometry position component exactly matches parser float32 values");
         ok &= expect(g.triangle_material_indices.size() == 2U &&
-            g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U,
-            "Per-Geometry material definitions receive distinct source-wide identities");
+            g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U &&
+            g.triangle_material_slots.size() == 2U &&
+            g.triangle_material_slots[0] == 0U && g.triangle_material_slots[1] == 0U,
+            "Material definition identities and original MaterialList slots are both retained");
+        ok &= expect(g.source_struct_triangles.size() == 2U &&
+            g.source_bin_mesh_triangles.size() == 2U &&
+            g.source_struct_triangles[1].geometry_index == 1U &&
+            g.source_bin_mesh_triangles[0].vertex0 == 0U &&
+            g.source_bin_mesh_triangles[0].vertex1 == 1U &&
+            g.source_bin_mesh_triangles[0].vertex2 == 2U,
+            "Both raw STRUCT and BinMesh triangle streams retain Geometry-local indices");
+        ok &= expect(g.bin_mesh_splits.size() == 2U && g.bin_mesh_indices.size() == 6U &&
+            g.bin_mesh_splits[0].first_index == 0U && g.bin_mesh_splits[0].index_count == 3U &&
+            g.bin_mesh_indices[0] == 0U && g.bin_mesh_indices[1] == 1U &&
+            g.bin_mesh_indices[2] == 2U,
+            "Original BinMesh split boundaries and index payloads are retained");
+        ok &= expect(g.materials.size() == 2U &&
+            g.materials[0].renderware_flags == decoded.document.geometries[0].material_definitions[0].flags &&
+            g.materials[0].color_rgba == decoded.document.geometries[0].material_definitions[0].color_rgba &&
+            g.materials[0].ambient == decoded.document.geometries[0].material_definitions[0].ambient &&
+            g.geometries[1].first_material == 1U && g.material_slot_to_definition[1] == 1U,
+            "Decoded material properties and per-Geometry slot-to-definition mapping are retained");
         ok &= expect(g.normals.size() == 6U && g.normals[0].z == 1.0 &&
             g.normals[5].z == 1.0, "Decoded morph-target normals are retained");
         ok &= expect(g.uv_sets.size() == 2U && g.uv_sets[0].size() == 6U &&
@@ -95,7 +132,40 @@ int main() {
             g.geometries[1].first_color_byte == 12U &&
             g.geometries[1].color_byte_count == 12U,
             "Prelight colors and their per-Geometry byte ranges are retained");
-        ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 && g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0,"Frame local transform is retained without applying it to source vertices");
+        ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 &&
+            g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0 &&
+            g.frames[0].source_flags==0x55U,
+            "Frame local transform and flags are retained without applying them to source vertices");
+        ok &= expect(result.frames.size()==1U && result.atomics.size()==3U &&
+            result.geometry_count==2U && result.atomic_count==3U,
+            "Intake result retains lightweight scene metadata without a second Geometry payload copy");
+        bool uv_match = decoded0.uv_sets.size()==g.geometries[0].uv_set_count &&
+            decoded1.uv_sets.size()==g.geometries[1].uv_set_count;
+        for(std::size_t set=0;uv_match && set<decoded0.uv_sets.size();++set)
+            uv_match = decoded0.uv_sets[set] == g.uv_sets[g.geometries[0].first_uv_set+set];
+        for(std::size_t set=0;uv_match && set<decoded1.uv_sets.size();++set)
+            uv_match = decoded1.uv_sets[set] == g.uv_sets[g.geometries[1].first_uv_set+set];
+        ok &= expect(uv_match,"Every UV coordinate in every UV set exactly matches decoder output");
+        bool colors_match = true;
+        for(std::size_t i=0;i<decoded0.vertex_colors_rgba.size();++i)
+            colors_match = colors_match && decoded0.vertex_colors_rgba[i]==g.vertex_colors_rgba[i];
+        for(std::size_t i=0;i<decoded1.vertex_colors_rgba.size();++i)
+            colors_match = colors_match && decoded1.vertex_colors_rgba[i]==g.vertex_colors_rgba[12U+i];
+        ok &= expect(colors_match,"Every prelight color byte exactly matches decoder output");
+        bool normals_match = true;
+        for(std::size_t i=0;i<decoded0.morph_targets[0].normals_xyz.size();++i) {
+            const std::size_t vertex=i/3U, axis=i%3U;
+            const auto& n=g.normals[vertex];
+            const double value=axis==0U?n.x:(axis==1U?n.y:n.z);
+            normals_match = normals_match && value==decoded0.morph_targets[0].normals_xyz[i];
+        }
+        for(std::size_t i=0;i<decoded1.morph_targets[0].normals_xyz.size();++i) {
+            const std::size_t vertex=3U+i/3U, axis=i%3U;
+            const auto& n=g.normals[vertex];
+            const double value=axis==0U?n.x:(axis==1U?n.y:n.z);
+            normals_match = normals_match && value==decoded1.morph_targets[0].normals_xyz[i];
+        }
+        ok &= expect(normals_match,"Every morph-target normal component exactly matches decoder output");
     }
     const Bytes invalid{0U,1U,2U};
     const auto rejected=colgen::dff::intake_dff_geometry(invalid,"bad.dff");
