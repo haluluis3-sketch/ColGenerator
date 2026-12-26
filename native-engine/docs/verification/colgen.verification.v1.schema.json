@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://colgenerator.invalid/schemas/colgen.verification.v1.schema.json",
+  "title": "ColGenerator Unified Verification Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "fixture", "engine", "stages", "differences", "release_gate"],
+  "properties": {
+    "schema": { "const": "colgen.verification.v1" },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256", "byte_size"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "byte_size": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string" }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "commit"],
+      "properties": {
+        "language": { "const": "C++20" },
+        "commit": { "type": "string", "minLength": 1 },
+        "compiler": { "type": "string" },
+        "cmake": { "type": "string" },
+        "ndk": { "type": "string" },
+        "abi": { "type": "string" },
+        "device": { "type": "string" }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "enum": ["PASS", "FAIL", "BLOCKED", "NOT_RUN"] },
+          "details": { "type": "object" }
+        }
+      }
+    },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity", "path", "message"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^DIFF_[A-Z0-9_]+$" },
+          "severity": { "enum": ["INFO", "WARNING", "ERROR", "CRITICAL"] },
+          "path": { "type": "string" },
+          "message": { "type": "string" },
+          "cpp_value": {},
+          "reference_value": {},
+          "tolerance": {},
+          "resolution": { "type": "string" }
+        }
+      }
+    },
+    "release_gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "message"],
+      "properties": {
+        "status": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}
