@@ -16,6 +16,14 @@ constexpr std::uint32_t kGeometryList = 26U;
 constexpr std::uint32_t kExtension = 3U;
 constexpr std::uint32_t kSkinPlugin = 0x116U;
 
+std::uint32_t normalized_rw_version(std::uint32_t library_id) noexcept {
+    if ((library_id & 0xFFFF0000U) != 0U) {
+        return ((library_id >> 14U) & 0x3FF00U) |
+               ((library_id >> 16U) & 0x3FU) | 0x30000U;
+    }
+    return library_id << 8U;
+}
+
 DffGeometryIntakeResult fail(std::string message) {
     DffGeometryIntakeResult result;
     result.error = std::move(message);
@@ -91,7 +99,7 @@ DffGeometryIntakeResult intake_dff_geometry(
     canonical.validation_status = ValidationStatus::Valid;
     canonical.validation_level = ValidationLevel::L1_BinaryIntegrity;
     canonical.traceability.source_name = source_name;
-    canonical.traceability.rw_version = clump->library_id;
+    canonical.traceability.rw_version = normalized_rw_version(clump->library_id);
     canonical.traceability.chunk_offset = static_cast<std::uint32_t>(
         std::min<std::size_t>(clump->header_offset,
                               std::numeric_limits<std::uint32_t>::max()));
@@ -237,7 +245,7 @@ DffGeometryIntakeResult intake_dff_geometry(
     descriptor.source_name = source_name;
     descriptor.source_content_sha256 = geometry::compute_sha256_hex(bytes.data(), bytes.size());
     descriptor.source_byte_size = static_cast<std::uint64_t>(bytes.size());
-    descriptor.rw_version = clump->library_id;
+    descriptor.rw_version = normalized_rw_version(clump->library_id);
     const geometry::SourceGeometry source =
         geometry::make_source_geometry(std::move(canonical), std::move(descriptor));
 
