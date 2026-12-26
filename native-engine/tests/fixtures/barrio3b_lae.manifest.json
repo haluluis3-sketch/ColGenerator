@@ -1,0 +1,56 @@
+{
+  "fixture": "barrio3b_lae.dff",
+  "provenance": "user-supplied upload; original upstream archive URL not supplied",
+  "byte_size": 83478,
+  "sha256": "2f85548bf5cc02153fb1cb472963a1f8a67bb6cf22c49f1972a53d4136cd5396",
+  "renderware_version": "0x00036003",
+  "geometry": {
+    "index": 0,
+    "chunk_header_offset": 358,
+    "vertices": 1682,
+    "struct_triangles": 1678,
+    "binmesh_triangles": 1678,
+    "binmesh_face_type": 0,
+    "binmesh_splits": 10,
+    "binmesh_indices": 5034
+  },
+  "plugins": [
+    {
+      "id": 1294,
+      "name": "BinMesh PLG",
+      "offset": 56046,
+      "payload_size": 20228,
+      "decode_state": "decoded",
+      "payload_sha256": "c28600da9d9fef44832d2a1680cb9f1a91359112b49a98a2726a1869e9e95c91"
+    },
+    {
+      "id": 39056125,
+      "name": "Breakable Model",
+      "offset": 76286,
+      "payload_size": 4,
+      "decode_state": "opaque",
+      "payload_sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+    },
+    {
+      "id": 39056121,
+      "name": "Extra Vert Color",
+      "offset": 76302,
+      "payload_size": 6732,
+      "decode_state": "opaque",
+      "payload_sha256": "7e1fbfad41c3bd1b3e8a945e9adc74dfade42b5957acd988d7f76b4b8b871a5c"
+    },
+    {
+      "id": 39056120,
+      "name": "2d Effect",
+      "offset": 83046,
+      "payload_size": 204,
+      "decode_state": "opaque",
+      "payload_sha256": "281c8a589acd36d54a461f0704717051405c2ff90f6f6834e41307422627e6f1"
+    }
+  ],
+  "notes": [
+    "Plugin offsets are absolute offsets from the beginning of the uploaded DFF byte stream.",
+    "SHA-256 digests cover plugin payload bytes only, excluding the 12-byte RenderWare chunk header.",
+    "This manifest is an evidence record; the binary itself is not redistributed in the repository."
+  ]
+}
