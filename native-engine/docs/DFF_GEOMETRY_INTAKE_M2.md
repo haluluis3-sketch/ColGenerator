@@ -2,35 +2,59 @@
 
 ## Contract
 
-`intake_dff_geometry` is the single intake adapter from the bounded RenderWare chunk parser and DFF document decoder into the M1 `SourceGeometry` lifecycle.
+`intake_dff_geometry` is the single adapter from the bounded RenderWare chunk parser and DFF document decoder into the immutable M1 `SourceGeometry`.
 
-- The source file SHA-256 is computed over the exact input byte span. The descriptor also records the exact byte count and source name.
-- `GeometryRef` records every GeometryList index, source chunk offset, vertex range, triangle range, source flags, morph-target sphere, UV-set range, and prelight-color byte range.
-- `AtomicRef` records every Atomic index and its exact FrameList and GeometryList references. Repeated Atomics that reuse one Geometry remain distinct.
-- `FrameNode` retains frame indices, parent indices, and local matrices. World transforms are deliberately not applied during intake; M1 starts in RenderWare Geometry-local coordinates.
-- Positions, per-Geometry optional normals (with explicit presence metadata), UV sets, prelight colors, morph-target bounding spheres, selected collision topology, and source-wide material-definition identities are copied into the immutable canonical source snapshot. For geometries without normals, the aligned normal range is zero-filled and `GeometryRef.has_normals` remains false. No welding, repair, simplification, quantization, or other mesh optimization occurs.
-- The decoded DFF document is retained in the intake result so consumers and regression tests can compare the canonical collision projection with the exact decoder output.
+- SHA-256 is computed over the exact original DFF byte span. The source descriptor records that digest, exact byte count, source name, and normalized RenderWare library version.
+- Geometry identity preserves GeometryList index, source chunk offset, local vertex range, selected collision-triangle range, STRUCT-triangle range, BinMesh-triangle range, BinMesh split range, material-definition range, MaterialList slot range, RenderWare flags, UV range, prelight byte range, morph-target sphere, and attribute-presence metadata.
+- Atomic identity preserves every Atomic index, Geometry reference, Frame reference, and Atomic flags. Multiple Atomics may reference the same Geometry without collapsing their identities.
+- Frame identity preserves FrameList index, parent index, all 3x3 basis components, translation, and frame flags. Frame names are deliberately left empty because the current document decoder does not yet decode the GTA Frame extension name plugin; synthetic names are not presented as source names.
+- Position and normal values are copied from the one supported morph target. Missing normals are represented by aligned zero placeholders plus `GeometryRef.has_normals=false`; the absence is not interpreted as real zero-valued source normals.
+- Every decoded UV set and prelight RGBA byte is copied without normalization.
+- Material definitions preserve source Geometry ownership, local definition index, RenderWare flags, RGBA, textured marker, ambient/specular/diffuse coefficients, and alpha-presence metadata. MaterialList slot aliases are retained separately as a slot-to-source-wide-definition map. The current document decoder does not decode texture/mask names or material extension plugins; those fields are not fabricated.
+- Both original STRUCT triangle records and decoded BinMesh triangle records are retained with Geometry-local vertex indices, original material slots, and canonical material-definition identity.
+- Original BinMesh split boundaries, face type, declared/index counts, material slot/definition, and exact index stream are retained.
+- A separate selected collision topology is projected: BinMesh is authoritative when an index-bearing BinMesh payload exists; otherwise STRUCT triangles are selected. Selected indices are rebased only into the concatenated immutable source vertex array. Original source-local indices remain available in the source-topology arrays.
+- The intake result retains only lightweight Frame and Atomic records. It does not retain a second full copy of all decoded Geometry arrays; this avoids doubling the peak mesh memory footprint.
 
-## Collision topology selection
+No transforms, welding, repair, simplification, quantization, or other mesh optimization occurs during intake.
 
-For each Geometry, BinMesh triangles are authoritative when a BinMesh index payload exists; otherwise STRUCT triangles are selected. Indices are rebased only to address the concatenated immutable SourceGeometry vertex array. The per-Geometry range records the original source-local ownership. Material definitions are rebased into a source-wide identity space so two Geometry objects may independently define material slot zero without aliasing.
+## Runtime parity gate
+
+Before creating M1 `SourceGeometry`, intake runs a deterministic parity check between the decoded `DffDocument` and the projected canonical source:
+
+- every Frame basis/translation component, parent, and flags;
+- every Geometry's vertex, normal, UV, prelight, morph-sphere, and source-flag data;
+- every Material definition and MaterialList slot alias;
+- every STRUCT and BinMesh triangle, material slot, and canonical material identity;
+- every BinMesh split and raw index;
+- the selected collision topology;
+- every Atomic's index, Frame/Geometry reference, and flags.
+
+Any mismatch returns an intake error. The M1 content fingerprint includes all of these retained source fields, so later WorkingGeometry changes cannot silently erase source identity.
 
 ## Pipeline integration
 
-`generate_col_from_dff` now obtains the M1 source snapshot first. Atomic collision preparation reads vertex positions, triangle indices, and material identities from `SourceGeometry`, then applies the Atomic frame hierarchy exactly once to the working collision input. It checks every GeometryRef range before reading the immutable arrays.
+`generate_col_from_dff` obtains the immutable M1 snapshot first. It reads positions, selected triangles, and canonical material identities from `SourceGeometry`. Frame and Atomic records are carried as lightweight decoded metadata. Atomic hierarchy transforms are applied once during collision preparation, never during source intake.
 
 ## Verification
 
-`ColgenDffGeometryIntakeTests` builds a synthetic DFF with two Geometry objects and two Atomics referencing different Geometry objects. It verifies:
-- exact SHA-256 and byte count of the original DFF byte span;
-- Geometry indices and non-overlapping vertex/triangle ranges;
-- Atomic indices and Geometry/Frame references;
-- parser-decoded vertex values and BinMesh triangle indices;
-- retained local frame translation without transforming source vertices;
-- malformed input fails closed.
+`ColgenDffGeometryIntakeTests` constructs a deterministic DFF fixture with two Geometry objects and three Atomics; the third Atomic deliberately reuses Geometry 0. It checks:
 
-The test is part of native CTest and the DFF parser validation workflow.
+- exact source SHA-256 and byte count;
+- all Geometry identities and non-overlapping ranges;
+- all Atomic identities, flags, and repeated Geometry references;
+- all source vertex components against independent parser/document decoding;
+- normals, UV coordinates, and prelight bytes against decoder output;
+- both STRUCT and BinMesh triangle streams, including a fixture where their topology differs;
+- BinMesh precedence in the selected collision projection;
+- BinMesh split boundaries and raw indices;
+- material properties, slot aliases, and source-wide material identities;
+- Frame matrix, parent, and flags without transforming source vertices;
+- a valid no-normal Geometry representation;
+- malformed input rejection.
+
+The test is registered in native CTest and in the DFF parser validation workflow. M1 fingerprint tests also mutate the newly retained source identity/topology fields and require a different digest.
 
 ## Explicit limits
 
-The adapter currently accepts non-native, non-skinned Geometry with exactly one complete position-bearing morph target. Native OGL/PS2/Xbox geometry and Skin remain unsupported. The canonical source view is collision-oriented; the retained decoded document remains the authoritative place for decoder structures not represented in the generic canonical schema. This milestone does not claim complete native-format coverage or GTA runtime validation.
+The adapter currently accepts non-native, non-skinned Geometry with exactly one complete position-bearing morph target. Native OGL/PS2/Xbox geometry and Skin remain unsupported. Frame extension names, material texture/mask names, and material extension plugins are not decoded by the current document parser and are explicitly not claimed as preserved. Texture data is not used as a collision surface heuristic. No GTA runtime compatibility is claimed by M2.
