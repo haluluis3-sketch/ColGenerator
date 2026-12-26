@@ -302,8 +302,8 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
   error(r.diagnostics,"ERR_COL_BOUNDS","Invalid or non-finite bounding volume.");return r;
  }
 
- // GTA SA stores sphere/box counts as packed uint16 fields, then face count and flags.
- // Vertex count is not stored: infer it from the vertex-to-face section extent.
+ // GTA SA stores uint16 sphere/box/face counts, uint8 line count, one alignment byte,
+ // flags, and section offsets. Vertex count is not stored: infer it from section extents.
  std::uint16_t sc16=0,bc16=0,fc16=0;
  std::uint8_t line_count=0,header_alignment=0;
  std::uint32_t fc=0,flags=0,so=0,bo=0,lo=0,vo=0,fo=0,planes_offset=0;
