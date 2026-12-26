@@ -57,13 +57,13 @@ void test_invalid_indices_are_reported() {
     assert(!r.reconstructed_ok);
     assert(r.invalid_index_triangle_count==1);
 }
-void test_material_and_component_seams_are_not_welded() {
+void test_material_boundary_is_not_welded() {
     CanonicalGeometry g{};
     g.geometry_kind=GeometryKind::StandardGeometry;
     g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0},{-1,0,0},{0,-1,0}};
     g.triangles={{0,1,2},{3,4,5}};
     g.triangle_material_indices={4,43};
-    g.triangle_component_ids={0,1};
+    g.triangle_component_ids={0,0};
     const auto r=colgen::geom::reconstruct_geometry(g);
     assert(r.reconstructed_ok);
     assert(r.geometry.vertices.size()==6);
@@ -72,7 +72,21 @@ void test_material_and_component_seams_are_not_welded() {
     assert(r.geometry.triangle_material_indices==g.triangle_material_indices);
 }
 
-void test_uv_and_normal_seams_are_not_welded() {
+void test_component_boundary_is_not_welded() {
+    CanonicalGeometry g{};
+    g.geometry_kind=GeometryKind::StandardGeometry;
+    g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0},{-1,0,0},{0,-1,0}};
+    g.triangles={{0,1,2},{3,4,5}};
+    g.triangle_material_indices={4,4};
+    g.triangle_component_ids={0,1};
+    const auto r=colgen::geom::reconstruct_geometry(g);
+    assert(r.reconstructed_ok);
+    assert(r.geometry.vertices.size()==6);
+    assert(r.duplicate_vertex_count==0);
+    assert(r.seam_protected_vertex_count>=1);
+}
+
+void test_normal_seam_is_not_welded() {
     CanonicalGeometry g{};
     g.geometry_kind=GeometryKind::StandardGeometry;
     g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0},{-1,0,0},{0,-1,0}};
@@ -80,14 +94,70 @@ void test_uv_and_normal_seams_are_not_welded() {
     g.triangle_material_indices={7,7};
     g.triangle_component_ids={0,0};
     g.normals={{0,0,1},{0,0,1},{0,0,1},{0,0,-1},{0,0,1},{0,0,1}};
-    g.uv_sets={{0,0,1,0,0,1,0.5F,0.5F,1,0,0,1}};
     const auto r=colgen::geom::reconstruct_geometry(g);
     assert(r.reconstructed_ok);
     assert(r.geometry.vertices.size()==6);
     assert(r.duplicate_vertex_count==0);
     assert(r.seam_protected_vertex_count>=1);
     assert(r.geometry.normals.size()==6);
+}
+
+void test_uv_seam_is_not_welded() {
+    CanonicalGeometry g{};
+    g.geometry_kind=GeometryKind::StandardGeometry;
+    g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0},{-1,0,0},{0,-1,0}};
+    g.triangles={{0,1,2},{3,4,5}};
+    g.triangle_material_indices={7,7};
+    g.triangle_component_ids={0,0};
+    g.uv_sets={{0,0,1,0,0,1,0.5F,0.5F,1,0,0,1}};
+    const auto r=colgen::geom::reconstruct_geometry(g);
+    assert(r.reconstructed_ok);
+    assert(r.geometry.vertices.size()==6);
+    assert(r.duplicate_vertex_count==0);
+    assert(r.seam_protected_vertex_count>=1);
     assert(r.geometry.uv_sets.size()==1 && r.geometry.uv_sets[0].size()==12);
+}
+
+void test_color_seam_is_not_welded() {
+    CanonicalGeometry g{};
+    g.geometry_kind=GeometryKind::StandardGeometry;
+    g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0},{-1,0,0},{0,-1,0}};
+    g.triangles={{0,1,2},{3,4,5}};
+    g.triangle_material_indices={7,7};
+    g.triangle_component_ids={0,0};
+    g.vertex_colors_rgba={
+        255,255,255,255, 255,255,255,255, 255,255,255,255,
+        0,0,0,255, 255,255,255,255, 255,255,255,255
+    };
+    const auto r=colgen::geom::reconstruct_geometry(g);
+    assert(r.reconstructed_ok);
+    assert(r.geometry.vertices.size()==6);
+    assert(r.duplicate_vertex_count==0);
+    assert(r.seam_protected_vertex_count>=1);
+    assert(r.geometry.vertex_colors_rgba.size()==24);
+}
+
+void test_weld_compacts_all_aligned_attributes() {
+    CanonicalGeometry g{};
+    g.geometry_kind=GeometryKind::StandardGeometry;
+    g.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,0}};
+    g.triangles={{0,1,2},{3,2,1}};
+    g.triangle_material_indices={9,9};
+    g.triangle_component_ids={2,2};
+    g.normals={{0,0,1},{0,0,1},{0,0,1},{0,0,1}};
+    g.uv_sets={{0,0,1,0,0,1,0,0}};
+    g.vertex_colors_rgba={
+        10,20,30,40, 50,60,70,80, 90,100,110,120, 10,20,30,40
+    };
+    const auto r=colgen::geom::reconstruct_geometry(g);
+    assert(r.reconstructed_ok);
+    assert(r.geometry.vertices.size()==3);
+    assert(r.duplicate_vertex_count==1);
+    assert(r.geometry.normals.size()==3);
+    assert(r.geometry.uv_sets.size()==1 && r.geometry.uv_sets[0].size()==6);
+    assert(r.geometry.vertex_colors_rgba.size()==12);
+    assert(r.geometry.uv_sets[0][0]==0.0F && r.geometry.uv_sets[0][1]==0.0F);
+    assert(r.geometry.vertex_colors_rgba[0]==10 && r.geometry.vertex_colors_rgba[3]==40);
 }
 
 void test_sub_epsilon_detail_is_not_welded_by_default() {
@@ -119,8 +189,12 @@ int main() {
     test_duplicate_degenerate_zero_area_and_determinism();
     test_non_manifold_edge();
     test_invalid_indices_are_reported();
-    test_material_and_component_seams_are_not_welded();
-    test_uv_and_normal_seams_are_not_welded();
+    test_material_boundary_is_not_welded();
+    test_component_boundary_is_not_welded();
+    test_normal_seam_is_not_welded();
+    test_uv_seam_is_not_welded();
+    test_color_seam_is_not_welded();
+    test_weld_compacts_all_aligned_attributes();
     test_sub_epsilon_detail_is_not_welded_by_default();
     test_empty_mesh_is_not_fabricated();
     return 0;
