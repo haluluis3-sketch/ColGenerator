@@ -14,7 +14,7 @@
 - Both original STRUCT triangle records and decoded BinMesh triangle records are retained with Geometry-local vertex indices, original material slots, and canonical material-definition identity.
 - Original BinMesh split boundaries, face type, declared/index counts, material slot/definition, and exact index stream are retained.
 - A separate selected collision topology is projected: BinMesh is authoritative when an index-bearing BinMesh payload exists; otherwise STRUCT triangles are selected. Selected indices are rebased only into the concatenated immutable source vertex array. Original source-local indices remain available in the source-topology arrays.
-- The intake result retains only lightweight Frame and Atomic records. It does not retain a second full copy of all decoded Geometry arrays; this avoids doubling the peak mesh memory footprint.
+- The immutable SourceGeometry is the sole owner of collision-facing Frame and Atomic identity. The intake result carries only counts and a shared immutable source handle; it does not retain a second copy of decoded Geometry, Frame, or Atomic arrays.
 
 No transforms, welding, repair, simplification, quantization, or other mesh optimization occurs during intake.
 
@@ -34,7 +34,7 @@ Any mismatch returns an intake error. The M1 content fingerprint includes all of
 
 ## Pipeline integration
 
-`generate_col_from_dff` obtains the immutable M1 snapshot first. It reads positions, selected triangles, and canonical material identities from `SourceGeometry`. Frame and Atomic records are carried as lightweight decoded metadata. Atomic hierarchy transforms are applied once during collision preparation, never during source intake.
+`generate_col_from_dff` obtains the immutable M1 snapshot first. It reads positions, selected triangles, canonical material identities, Frame hierarchy, and Atomic references directly from `SourceGeometry`. No parallel decoded scene model is used by the collision pipeline. Atomic hierarchy transforms are applied once during collision preparation, never during source intake. After parity succeeds, the intake releases decoded Geometry/Frame/Atomic arrays before finalizing the immutable snapshot.
 
 ## Verification
 
