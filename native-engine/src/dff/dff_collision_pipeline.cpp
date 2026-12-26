@@ -2,7 +2,6 @@
 
 #include "colgen/basic_collision_generator.hpp"
 #include "colgen/dff/dff_chunk_parser.hpp"
-#include "colgen/dff/dff_document_model.hpp"
 #include "colgen/dff/dff_geometry_intake.hpp"
 #include "colgen/geometry_reconstruction.hpp"
 
@@ -48,15 +47,21 @@ colgen::Vec3d apply(const Transform& transform, const colgen::Vec3d& point) {
     };
 }
 
-Transform local_transform(const Frame& frame) {
+Transform local_transform(const colgen::FrameNode& frame) {
     Transform result;
-    for (std::size_t row = 0; row < 3U; ++row) {
-        result.basis[row][0] = frame.right[row];
-        result.basis[row][1] = frame.up[row];
-        result.basis[row][2] = frame.at[row];
-    }
+    result.basis[0][0] = frame.local_transform.m[0];
+    result.basis[0][1] = frame.local_transform.m[1];
+    result.basis[0][2] = frame.local_transform.m[2];
+    result.basis[1][0] = frame.local_transform.m[4];
+    result.basis[1][1] = frame.local_transform.m[5];
+    result.basis[1][2] = frame.local_transform.m[6];
+    result.basis[2][0] = frame.local_transform.m[8];
+    result.basis[2][1] = frame.local_transform.m[9];
+    result.basis[2][2] = frame.local_transform.m[10];
     result.translation = {
-        frame.position[0], frame.position[1], frame.position[2]
+        frame.local_transform.m[12],
+        frame.local_transform.m[13],
+        frame.local_transform.m[14]
     };
     return result;
 }
@@ -87,7 +92,7 @@ bool finite(const colgen::Vec3d& v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-std::string non_finite_frame_message(std::size_t index, const Frame& frame) {
+std::string non_finite_frame_message(std::size_t index, const colgen::FrameNode& frame) {
     static constexpr const char* component_names[] = {
         "right.x", "right.y", "right.z",
         "up.x", "up.y", "up.z",
@@ -104,14 +109,14 @@ std::string non_finite_frame_message(std::size_t index, const Frame& frame) {
     return message.str();
 }
 
-bool build_world_transform(std::size_t index, const std::vector<Frame>& frames,
+bool build_world_transform(std::size_t index, const std::vector<colgen::FrameNode>& frames,
                            std::vector<Transform>& world, std::vector<std::uint8_t>& state) {
     if (index >= frames.size()) return false;
     if (state[index] == 2U) return true;
     if (state[index] == 1U) return false;
     state[index] = 1U;
     const Transform local = local_transform(frames[index]);
-    const std::int32_t parent = frames[index].parent_index;
+    const std::int32_t parent = frames[index].parent_frame_id;
     if (parent < -1 || (parent >= 0 && static_cast<std::size_t>(parent) >= frames.size())) {
         return false;
     }
@@ -143,9 +148,9 @@ DffCollisionPipelineResult generate_col_from_dff(
     if (!intake.ok || intake.source == nullptr) {
         return failure(std::string("DFF Geometry Intake gagal: ") + intake.error);
     }
-    const std::vector<Frame>& frames = intake.frames;
-    const std::vector<Atomic>& atomics = intake.atomics;
     const colgen::CanonicalGeometry& source_geometry = intake.source->geometry();
+    const std::vector<colgen::FrameNode>& frames = source_geometry.frames;
+    const std::vector<colgen::AtomicRef>& atomics = source_geometry.atomics;
     if (frames.empty() || intake.geometry_count == 0U || atomics.empty() ||
         source_geometry.geometries.size() != intake.geometry_count ||
         source_geometry.atomics.size() != atomics.size()) {
@@ -158,22 +163,23 @@ DffCollisionPipelineResult generate_col_from_dff(
     // in collision geometry and must not block an otherwise valid static mesh.
     std::vector<Transform> world(frames.size());
     std::vector<std::uint8_t> transform_state(frames.size(), 0U);
-    for (const Atomic& atomic : atomics) {
-        if (atomic.frame_index >= frames.size()) {
+    for (const colgen::AtomicRef& atomic : atomics) {
+        if (atomic.frame_id < 0 || static_cast<std::size_t>(atomic.frame_id) >= frames.size()) {
             return failure("Atomic frame index is outside FrameList.");
         }
-        std::size_t current = atomic.frame_index;
+        const std::size_t atomic_frame_index = static_cast<std::size_t>(atomic.frame_id);
+        std::size_t current = atomic_frame_index;
         while (true) {
-            const Frame& frame = frames[current];
-            if (!frame.transform_finite) {
+            const colgen::FrameNode& frame = frames[current];
+            if (!frame.source_transform_finite) {
                 return failure(non_finite_frame_message(current, frame));
             }
-            if (frame.parent_index < 0) break;
-            current = static_cast<std::size_t>(frame.parent_index);
+            if (frame.parent_frame_id < 0) break;
+            current = static_cast<std::size_t>(frame.parent_frame_id);
         }
-        if (!build_world_transform(atomic.frame_index, frames, world, transform_state)) {
+        if (!build_world_transform(atomic_frame_index, frames, world, transform_state)) {
             return failure("Atomic FrameList world transform is singular or numerically invalid at frame " +
-                           std::to_string(atomic.frame_index) + ".");
+                           std::to_string(atomic_frame_index) + ".");
         }
     }
 
@@ -189,11 +195,12 @@ DffCollisionPipelineResult generate_col_from_dff(
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
     for (std::size_t atomic_index = 0; atomic_index < atomics.size(); ++atomic_index) {
-        const Atomic& atomic = atomics[atomic_index];
-        if (atomic.geometry_index >= intake.geometry_count ||
-            atomic.frame_index >= world.size()) {
-            return failure("Atomic merujuk Geometry atau Frame di luar batas.");
+        const colgen::AtomicRef& atomic = atomics[atomic_index];
+        if (atomic.atomic_index != atomic_index || atomic.geometry_index >= intake.geometry_count ||
+            atomic.frame_id < 0 || static_cast<std::size_t>(atomic.frame_id) >= world.size()) {
+            return failure("Atomic merujuk Geometry atau Frame di luar batas atau memiliki identitas tidak konsisten.");
         }
+        const std::size_t atomic_frame_index = static_cast<std::size_t>(atomic.frame_id);
         const colgen::GeometryRef& source_ref = source_geometry.geometries[atomic.geometry_index];
         const std::size_t source_vertex_count = source_ref.vertex_count;
         const std::size_t source_triangle_count = source_ref.triangle_count;
@@ -217,7 +224,7 @@ DffCollisionPipelineResult generate_col_from_dff(
         }
 
         const std::uint32_t vertex_base = static_cast<std::uint32_t>(canonical.vertices.size());
-        const Transform& transform = world[atomic.frame_index];
+        const Transform& transform = world[atomic_frame_index];
         const bool mirrored = determinant(transform) < 0.0;
         for (std::size_t vertex_index = 0; vertex_index < source_vertex_count; ++vertex_index) {
             const colgen::Vec3d transformed = apply(
