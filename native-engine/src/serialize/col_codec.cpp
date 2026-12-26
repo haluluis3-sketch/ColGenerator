@@ -58,6 +58,94 @@ bool inside_bounds(const Vec3d& v,const ColModel& m) {
  const double x=v.x-m.bounds_center.x,y=v.y-m.bounds_center.y,z=v.z-m.bounds_center.z;
  return x*x+y*y+z*z<=static_cast<double>(m.bounds_radius+eps)*(m.bounds_radius+eps);
 }
+
+bool surface_equal(const ColSurface& a,const ColSurface& b) {
+ return a.material==b.material&&a.flag==b.flag&&
+        a.brightness==b.brightness&&a.light==b.light;
+}
+
+bool sphere_inside_bounds(const ColSphere& sphere,const ColModel& model) {
+ constexpr double eps=1e-4;
+ const double radius=sphere.radius;
+ if(sphere.center.x-radius<model.bounds_min.x-eps||
+    sphere.center.y-radius<model.bounds_min.y-eps||
+    sphere.center.z-radius<model.bounds_min.z-eps||
+    sphere.center.x+radius>model.bounds_max.x+eps||
+    sphere.center.y+radius>model.bounds_max.y+eps||
+    sphere.center.z+radius>model.bounds_max.z+eps) return false;
+ const double dx=static_cast<double>(sphere.center.x)-model.bounds_center.x;
+ const double dy=static_cast<double>(sphere.center.y)-model.bounds_center.y;
+ const double dz=static_cast<double>(sphere.center.z)-model.bounds_center.z;
+ const double distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+ return distance+radius<=static_cast<double>(model.bounds_radius)+eps;
+}
+
+bool box_inside_bounds(const ColBox& box,const ColModel& model) {
+ constexpr double eps=1e-4;
+ if(box.min.x<model.bounds_min.x-eps||box.min.y<model.bounds_min.y-eps||
+    box.min.z<model.bounds_min.z-eps||box.max.x>model.bounds_max.x+eps||
+    box.max.y>model.bounds_max.y+eps||box.max.z>model.bounds_max.z+eps) return false;
+ const double dx=std::max(std::fabs(static_cast<double>(box.min.x)-model.bounds_center.x),
+                          std::fabs(static_cast<double>(box.max.x)-model.bounds_center.x));
+ const double dy=std::max(std::fabs(static_cast<double>(box.min.y)-model.bounds_center.y),
+                          std::fabs(static_cast<double>(box.max.y)-model.bounds_center.y));
+ const double dz=std::max(std::fabs(static_cast<double>(box.min.z)-model.bounds_center.z),
+                          std::fabs(static_cast<double>(box.max.z)-model.bounds_center.z));
+ return dx*dx+dy*dy+dz*dz<=
+        static_cast<double>(model.bounds_radius+eps)*(model.bounds_radius+eps);
+}
+
+bool serialized_model_matches(const ColModel& source,const ColModel& decoded,
+                              double allowed_vertex_error) {
+ std::string expected_name=source.model_name.substr(0, kName-1U);
+ const std::size_t nul=expected_name.find('\\0');
+ if(nul!=std::string::npos) expected_name.resize(nul);
+ if(source.model_id!=decoded.model_id||source.format!=decoded.format||
+    expected_name!=decoded.model_name||
+    !std::memcmp(&source.bounds_min,&decoded.bounds_min,sizeof(Vec3f))==0) return false;
+ const auto same_vec3f=[](const Vec3f& a,const Vec3f& b) {
+  return a.x==b.x&&a.y==b.y&&a.z==b.z;
+ };
+ if(!same_vec3f(source.bounds_min,decoded.bounds_min)||
+    !same_vec3f(source.bounds_max,decoded.bounds_max)||
+    !same_vec3f(source.bounds_center,decoded.bounds_center)||
+    source.bounds_radius!=decoded.bounds_radius||
+    source.spheres.size()!=decoded.spheres.size()||
+    source.boxes.size()!=decoded.boxes.size()||
+    source.vertices.size()!=decoded.vertices.size()||
+    source.faces.size()!=decoded.faces.size()||
+    source.shadow_vertices.size()!=decoded.shadow_vertices.size()||
+    source.shadow_faces.size()!=decoded.shadow_faces.size()) return false;
+ for(std::size_t i=0;i<source.spheres.size();++i) {
+  const auto& a=source.spheres[i]; const auto& b=decoded.spheres[i];
+  if(!same_vec3f(a.center,b.center)||a.radius!=b.radius||
+     !surface_equal(a.surface,b.surface)) return false;
+ }
+ for(std::size_t i=0;i<source.boxes.size();++i) {
+  const auto& a=source.boxes[i]; const auto& b=decoded.boxes[i];
+  if(!same_vec3f(a.min,b.min)||!same_vec3f(a.max,b.max)||
+     !surface_equal(a.surface,b.surface)) return false;
+ }
+ const auto vertices_match=[allowed_vertex_error](const auto& a,const auto& b) {
+  for(std::size_t i=0;i<a.size();++i) {
+   const double dx=a[i].x-b[i].x,dy=a[i].y-b[i].y,dz=a[i].z-b[i].z;
+   if(std::sqrt(dx*dx+dy*dy+dz*dz)>allowed_vertex_error+1e-12) return false;
+  }
+  return true;
+ };
+ if(!vertices_match(source.vertices,decoded.vertices)||
+    !vertices_match(source.shadow_vertices,decoded.shadow_vertices)) return false;
+ const auto faces_match=[](const auto& a,const auto& b) {
+  for(std::size_t i=0;i<a.size();++i) {
+   if(a[i].a!=b[i].a||a[i].b!=b[i].b||a[i].c!=b[i].c||
+      a[i].surface.material!=b[i].surface.material||
+      a[i].surface.light!=b[i].surface.light) return false;
+  }
+  return true;
+ };
+ return faces_match(source.faces,decoded.faces)&&
+        faces_match(source.shadow_faces,decoded.shadow_faces);
+}
 bool valid_indices(const std::vector<Vec3d>& v,const std::vector<ColFace>& f) {
  if(v.size()>65535||f.size()>kMaxRecords)return false;
  for(const auto& x:v)if(!std::isfinite(x.x)||!std::isfinite(x.y)||!std::isfinite(x.z))return false;
