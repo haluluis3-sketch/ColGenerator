@@ -60,7 +60,8 @@ Bytes light_chunk() {
 }
 
 Bytes make_dff(bool barrio3b_light_frame_regression = false,
-               std::uint32_t atomic_frame_index = 0U) {
+               std::uint32_t atomic_frame_index = 0U,
+               bool repeated_atomic = false) {
     Bytes frame_struct;
     if (barrio3b_light_frame_regression) {
         // Reduced FrameList/Light structure from barrio3b_lae.dff. The frame
@@ -70,12 +71,19 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
         append(frame_struct, frame_raw(0, 0xf6184066U, 0x0009c02fU, 0x000c0000U, 3U));
         append(frame_struct, frame_raw(0, 0xffff0000U, 0xffff0000U, 0xffff0000U, 3U));
     } else {
-        u32(frame_struct, 1U);
+        u32(frame_struct, repeated_atomic ? 2U : 1U);
         for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 10.F,0.F,0.F}) {
             f32(frame_struct, value);
         }
         u32(frame_struct, 0xffffffffU);
         u32(frame_struct, 0U);
+        if (repeated_atomic) {
+            for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 20.F,0.F,0.F}) {
+                f32(frame_struct, value);
+            }
+            u32(frame_struct, 0xffffffffU);
+            u32(frame_struct, 0U);
+        }
     }
 
     Bytes geometry_struct;
@@ -140,8 +148,14 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     u32(atomic_struct, 0U);
     u32(atomic_struct, 0U);
 
+    Bytes atomic_struct_second;
+    u32(atomic_struct_second, 1U);
+    u32(atomic_struct_second, 0U);
+    u32(atomic_struct_second, 0U);
+    u32(atomic_struct_second, 0U);
+
     Bytes clump_struct;
-    u32(clump_struct, 1U);
+    u32(clump_struct, repeated_atomic ? 2U : 1U);
     u32(clump_struct, barrio3b_light_frame_regression ? 2U : 0U);
     u32(clump_struct, 0U);
     Bytes clump_payload;
@@ -149,6 +163,7 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     append(clump_payload, chunk(14U, chunk(1U, frame_struct)));
     append(clump_payload, chunk(26U, geometry_list_payload));
     append(clump_payload, chunk(20U, chunk(1U, atomic_struct)));
+    if (repeated_atomic) append(clump_payload, chunk(20U, chunk(1U, atomic_struct_second)));
     if (barrio3b_light_frame_regression) {
         for (std::uint32_t frame_index : {1U, 2U}) {
             Bytes frame_reference;
@@ -182,6 +197,23 @@ int main() {
             ok &= expect(readback.model.bounds_min.x > 9.9F,
                          "Atomic frame translation is applied to generated collision");
         }
+    }
+
+    const Bytes repeated_geometry_atomic = make_dff(false, 0U, true);
+    const auto repeated_atomic_generated = colgen::dff::generate_col_from_dff(
+        repeated_geometry_atomic, "repeated_geometry_atomic", 44U);
+    ok &= expect(repeated_atomic_generated.ok, repeated_atomic_generated.error.c_str());
+    if (repeated_atomic_generated.ok) {
+        ok &= expect(repeated_atomic_generated.geometry_count == 1U &&
+                     repeated_atomic_generated.atomic_count == 2U &&
+                     repeated_atomic_generated.input_vertices == 6U &&
+                     repeated_atomic_generated.input_triangles == 2U,
+                     "Two distinct Atomics may instance one source Geometry with separate Frame transforms");
+        const auto repeated_readback = colgen::col::read_col_buffer(
+            repeated_atomic_generated.col_bytes.data(), repeated_atomic_generated.col_bytes.size());
+        ok &= expect(repeated_readback.ok && repeated_readback.model.bounds_min.x > 9.9F &&
+                     repeated_readback.model.bounds_max.x > 20.9F,
+                     "Repeated Geometry references are transformed independently and both instances reach COL");
     }
 
     const Bytes barrio3b_reduced = make_dff(true, 0U);
