@@ -19,6 +19,12 @@ from rwfury import Col, Dff
 from rwfury.dff_parts.mesh_export import expand_bin_mesh_indices
 
 RW_FURY_VERSION = "0.6.1"
+CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
+VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1":
+    raise RuntimeError("unsupported independent-oracle verification contract")
+REQUIRED_STAGES = tuple(VERIFICATION_CONTRACT["required_stages"])
+VALID_STATUSES = frozenset(VERIFICATION_CONTRACT["allowed_statuses"])
 DFF_FLOAT_TOLERANCE = 1.0e-6
 COL_FLOAT_TOLERANCE = 1.0e-7
 
@@ -313,6 +319,8 @@ def main() -> int:
     args = parser.parse_args()
 
     report = json.loads(args.cpp_report.read_text(encoding="utf-8"))
+    if report.get("schema") != VERIFICATION_CONTRACT["schema"]:
+        raise SystemExit("unsupported C++ verification report schema")
     canonical_dff = json.loads(args.canonical_dff.read_text(encoding="utf-8"))
     canonical_col3 = json.loads(args.canonical_col3.read_text(encoding="utf-8"))
     dff_bytes = args.dff.read_bytes()
@@ -385,14 +393,9 @@ def main() -> int:
         "independent_dff": dff_diff.field_coverage,
         "independent_col3": col_diff.field_coverage,
     }
-    required = [
-        "dff_intake", "col3_generation", "col3_readback",
-        "independent_dff", "independent_col3", "android_runtime",
-        "android_dff_parity",
-    ]
     statuses = [report.get("stages", {}).get(name, {}).get("status", "NOT_RUN")
-                for name in required]
-    valid_statuses = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_VERIFIED"}
+                for name in REQUIRED_STAGES]
+    valid_statuses = VALID_STATUSES
     invalid_statuses = [status for status in statuses
                         if not isinstance(status, str) or status not in valid_statuses]
     if invalid_statuses:

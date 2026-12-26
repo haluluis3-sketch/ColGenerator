@@ -1,0 +1,22 @@
+{
+  "schema": "colgen.verification.v1",
+  "required_stages": [
+    "dff_intake",
+    "col3_generation",
+    "col3_readback",
+    "independent_dff",
+    "independent_col3",
+    "android_runtime",
+    "android_dff_parity"
+  ],
+  "optional_stages": [
+    "independent_real_col_fixture"
+  ],
+  "allowed_statuses": [
+    "PASS",
+    "FAIL",
+    "BLOCKED",
+    "NOT_RUN",
+    "NOT_VERIFIED"
+  ]
+}

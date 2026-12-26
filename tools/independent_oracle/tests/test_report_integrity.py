@@ -109,6 +109,9 @@ class ReleaseGateTests(unittest.TestCase):
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
         self.assertEqual("PASS", result["release_gate"]["status"])
         self.assertNotIn("independent_real_col_fixture", merge.REQUIRED_STAGES)
+        self.assertEqual(compare.REQUIRED_STAGES, merge.REQUIRED_STAGES)
+        self.assertEqual(merge.REQUIRED_STAGES, tuple(merge.VERIFICATION_CONTRACT["required_stages"]))
+        self.assertEqual(compare.VALID_STATUSES, merge.VALID_STATUSES)
 
     def test_missing_android_dff_parity_is_blocked(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))

@@ -7,16 +7,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-REQUIRED_STAGES = (
-    "dff_intake",
-    "col3_generation",
-    "col3_readback",
-    "independent_dff",
-    "independent_col3",
-    "android_runtime",
-    "android_dff_parity",
-    "android_dff_parity",
-)
+CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
+VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1":
+    raise RuntimeError("unsupported verification contract")
+REQUIRED_STAGES = tuple(VERIFICATION_CONTRACT["required_stages"])
+VALID_STATUSES = frozenset(VERIFICATION_CONTRACT["allowed_statuses"])
+
 
 
 def mismatch(code: str, path: str, left: Any, right: Any, message: str) -> dict[str, Any]:
@@ -40,7 +37,7 @@ def main() -> int:
 
     host = json.loads(args.host.read_text(encoding="utf-8"))
     android = json.loads(args.android.read_text(encoding="utf-8"))
-    if host.get("schema") != "colgen.verification.v1" or android.get("schema") != "colgen.verification.v1":
+    if host.get("schema") != VERIFICATION_CONTRACT["schema"] or android.get("schema") != VERIFICATION_CONTRACT["schema"]:
         raise SystemExit("unsupported verification report schema")
     for label, report in (("host", host), ("android", android)):
         if not isinstance(report.get("fixture"), dict) or not isinstance(report.get("engine"), dict):
@@ -78,7 +75,7 @@ def main() -> int:
 
     merged["engine"]["abi"] = android["engine"].get("abi", "unknown")
     merged["engine"]["device"] = android["engine"].get("device", "unknown")
-    valid_statuses = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_VERIFIED"}
+    valid_statuses = VALID_STATUSES
     statuses: dict[str, str] = {}
     for name in REQUIRED_STAGES:
         stage = merged["stages"].get(name)
