@@ -377,8 +377,6 @@ private fun HomeScreen(
 }
 
 @Composable
-
-@Composable
 private fun DffWorkflowCard(
     selectedSource: SelectedSource?,
     nativeStatus: NativeBridgeStatus,
