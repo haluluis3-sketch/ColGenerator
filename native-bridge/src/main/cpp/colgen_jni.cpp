@@ -95,7 +95,7 @@ Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeAnalyzeGeometry(
     if (model_name_chars.get() == nullptr || env->ExceptionCheck()) {
         return nullptr;
     }
-    if (model_name_chars.get()[0] == '\\0') {
+    if (model_name_chars.get()[0] == '\0') {
         throwJavaException(env, "java/lang/IllegalArgumentException", "Geometry model name must not be blank.");
         return nullptr;
     }
