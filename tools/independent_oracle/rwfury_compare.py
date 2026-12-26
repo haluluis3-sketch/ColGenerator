@@ -268,6 +268,10 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
     diff.numbers("DIFF_COL3_VERTEX", "$.vertices",
                  flatten_vec3(cpp["vertices"]), flatten_vec3(model.vertices),
                  "Decoded COL vertex coordinates differ.", COL_FLOAT_TOLERANCE)
+    diff.exact("DIFF_COL3_STRUCTURE", "$.spheres.length",
+               cpp["sphere_count"], len(model.spheres), "COL sphere count differs.")
+    diff.exact("DIFF_COL3_STRUCTURE", "$.boxes.length",
+               cpp["box_count"], len(model.boxes), "COL box count differs.")
     cpp_faces = cpp["faces"]
     ref_faces = [[face.a, face.b, face.c, face.material, 0, 0, face.light]
                  for face in model.faces]
