@@ -65,3 +65,23 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: ctest --test-dir build/dff-sanitizers --output-on-failure -R 'ColgenDff'
+
+      - name: Validate unified verification report JSON
+        if: always()
+        run: |
+          set -euo pipefail
+          report="build/native-tests/real-dff-verification.json"
+          if test -f "${report}"; then
+            python -m json.tool "${report}" >/dev/null
+            echo "Unified verification report is valid JSON."
+          else
+            echo "No real-fixture report was produced (test may have failed before execution)."
+          fi
+
+      - name: Upload real DFF verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-real-dff-verification
+          path: build/native-tests/real-dff-verification.json
+          if-no-files-found: warn
