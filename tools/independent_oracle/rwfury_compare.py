@@ -258,6 +258,12 @@ def flatten_pairs(values: list[tuple[float, float]]) -> list[float]:
     return [component for pair in values for component in pair]
 
 
+def normalize_rw_version(library_id: int) -> int:
+    if library_id & 0xFFFF0000:
+        return ((library_id >> 14) & 0x3FF00) | ((library_id >> 16) & 0x3F) | 0x30000
+    return library_id << 8
+
+
 def flatten_vec3(values: list[tuple[float, float, float]]) -> list[float]:
     return [component for vertex in values for component in vertex]
 
@@ -281,8 +287,9 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
     diff.exact("DIFF_DFF_STRUCTURE", "$.atomics.length",
                len(cpp.get("atomics", [])), len(reference.atomics),
                "Atomic record count differs.")
-    diff.exact("DIFF_DFF_VERSION", "$.rw_version", cpp["rw_version"], reference.rw_version,
-               "RenderWare library version differs.")
+    diff.exact("DIFF_DFF_VERSION", "$.rw_version", cpp["rw_version"],
+               normalize_rw_version(reference.rw_version),
+               "Normalized RenderWare library version differs.")
 
     for geometry_index, cpp_geom in enumerate(cpp_geometries[:len(reference.geometries)]):
         ref_geom = reference.geometries[geometry_index]

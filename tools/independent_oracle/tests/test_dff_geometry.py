@@ -64,7 +64,7 @@ def make_fixture():
         lights=[],
         uv_animations=[],
         collision=None,
-        rw_version=0x36003,
+        rw_version=0x1803FFFF,
     )
     identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
     raw_bits = [struct.unpack("<I", struct.pack("<f", value))[0] for value in identity]
@@ -105,6 +105,10 @@ def make_fixture():
 
 
 class DffGeometryDifferentialTests(unittest.TestCase):
+    def test_rw_library_version_normalization_matches_reference_header(self):
+        self.assertEqual(0x36003, compare.normalize_rw_version(0x1803FFFF))
+        self.assertEqual(0x36000, compare.normalize_rw_version(0x00000360))
+
     def test_matching_projection_has_no_false_mismatch(self):
         canonical, reference = make_fixture()
         diff = compare.Differential()
