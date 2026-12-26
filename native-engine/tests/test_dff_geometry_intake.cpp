@@ -21,7 +21,7 @@ Bytes make_fixture(bool include_normals = true) {
     Bytes gs; u16(gs,include_normals ? 0x1cU : 0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
     for(std::uint8_t v:{255U,128U,64U,255U, 10U,20U,30U,255U, 1U,2U,3U,255U}) gs.push_back(v);
     for(float v:{0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
-    u16(gs,2U); u16(gs,0U); u16(gs,0U); u16(gs,2U);
+    u16(gs,2U); u16(gs,0U); u16(gs,0U); u16(gs,1U);
     for(float v:{0.F,0.F,0.F,1.F}) f32(gs,v);
     u32(gs,1U); u32(gs,include_normals ? 1U : 0U);
     for(float v:{0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,0.F}) f32(gs,v);
