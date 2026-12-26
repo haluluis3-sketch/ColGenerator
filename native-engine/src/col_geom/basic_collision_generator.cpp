@@ -37,6 +37,52 @@ struct EdgeUse {
     int direction_balance = 0;
 };
 
+// The upstream triangle_component_ids identify a Geometry/Atomic ownership
+// domain; they are not connected-component labels. Build collision components
+// from shared undirected edges so disconnected islands inside one Atomic are
+// classified independently and can never inflate one another's volume/fill.
+std::vector<std::uint32_t> edge_connected_components(const CanonicalGeometry& geometry) {
+    const std::size_t count = geometry.triangles.size();
+    std::vector<std::uint32_t> parent(count);
+    for (std::size_t i = 0; i < count; ++i) parent[i] = static_cast<std::uint32_t>(i);
+
+    const auto root = [&parent](std::uint32_t value) {
+        std::uint32_t current = value;
+        while (parent[current] != current) {
+            parent[current] = parent[parent[current]];
+            current = parent[current];
+        }
+        return current;
+    };
+    const auto unite = [&parent, &root](std::uint32_t left, std::uint32_t right) {
+        left = root(left);
+        right = root(right);
+        if (left != right) parent[right] = left;
+    };
+
+    // Scope edge identity to the source Geometry/Atomic owner. Even if two
+    // independently instanced meshes happen to share numeric indices, they
+    // must not be merged into one collision primitive.
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t> first_use;
+    for (std::size_t triangle_index = 0; triangle_index < count; ++triangle_index) {
+        const auto& triangle = geometry.triangles[triangle_index];
+        const std::uint32_t owner = triangle_index < geometry.triangle_component_ids.size()
+            ? geometry.triangle_component_ids[triangle_index] : 0U;
+        const std::uint32_t from[3] = {triangle.i0, triangle.i1, triangle.i2};
+        const std::uint32_t to[3] = {triangle.i1, triangle.i2, triangle.i0};
+        for (std::size_t edge = 0; edge < 3U; ++edge) {
+            const auto key = std::make_tuple(owner, std::min(from[edge], to[edge]),
+                                             std::max(from[edge], to[edge]));
+            const auto inserted = first_use.emplace(key, static_cast<std::uint32_t>(triangle_index));
+            if (!inserted.second) unite(static_cast<std::uint32_t>(triangle_index), inserted.first->second);
+        }
+    }
+
+    std::vector<std::uint32_t> components(count);
+    for (std::size_t i = 0; i < count; ++i) components[i] = root(static_cast<std::uint32_t>(i));
+    return components;
+}
+
 void add_error(DiagnosticLog& log, const char* id, const std::string& cause,
                ErrorSeverity severity, const char* recommendation) {
     log.errors.push_back({id, "05. Collision Geometry Engine", cause,
@@ -303,6 +349,7 @@ BasicCollisionResult generate_basic_collision(
         return result;
     }
 
+    const std::vector<std::uint32_t> edge_components = edge_connected_components(geometry);
     std::map<std::uint32_t, ComponentBucket> components;
     for (std::size_t i = 0; i < geometry.triangles.size(); ++i) {
         const auto& tri = geometry.triangles[i];
@@ -322,8 +369,7 @@ BasicCollisionResult generate_basic_collision(
                 ErrorSeverity::Error, "Re-run geometry reconstruction before collision generation");
             return result;
         }
-        const std::uint32_t id = geometry.triangle_component_ids.empty()
-            ? 0u : geometry.triangle_component_ids[i];
+        const std::uint32_t id = edge_components[i];
         auto& bucket = components[id];
         bucket.id = id;
         bucket.triangles.push_back(static_cast<std::uint32_t>(i));
@@ -340,12 +386,34 @@ BasicCollisionResult generate_basic_collision(
     Aabb3d overall{};
     std::vector<std::uint32_t> vertex_remap(
         geometry.vertices.size(), std::numeric_limits<std::uint32_t>::max());
-    const bool protect_openings = !geometry.topology.protected_openings.empty();
+    const bool protect_openings = !geometry.topology.protected_openings.empty() ||
+        !result.structural_analysis.protected_regions.empty();
 
     for (const auto& entry : components) {
         const auto& component = entry.second;
         merge(overall, component.bounds);
         const auto metrics = measure_component(geometry, component);
+
+        // A sphere/box carries one physical surface value. It is only safe when
+        // every source face in this connected shell resolves to the same GTA
+        // surface; otherwise preserve per-face material mapping in the mesh.
+        bool has_component_surface = false;
+        bool uniform_component_surface = true;
+        GtaPhysicalSurfaceId component_surface = config.surface_classification.default_surface;
+        for (const std::uint32_t triangle_index : component.triangles) {
+            const std::uint32_t rw_material = triangle_index < geometry.triangle_material_indices.size()
+                ? geometry.triangle_material_indices[triangle_index] : 0U;
+            const GtaPhysicalSurfaceId face_surface =
+                resolve_gta_physical_surface(rw_material, config.surface_classification);
+            if (!has_component_surface) {
+                component_surface = face_surface;
+                has_component_surface = true;
+            } else if (face_surface != component_surface) {
+                uniform_component_surface = false;
+                break;
+            }
+        }
+
         const bool can_sphere = config.allow_sphere_primitives && metrics.closed &&
             metrics.aspect_ratio <= config.sphere_aspect_ratio_max &&
             metrics.sphericity >= 0.80;
@@ -354,9 +422,10 @@ BasicCollisionResult generate_basic_collision(
             metrics.dz > kGeometryEpsilon &&
             metrics.fill_ratio >= config.box_volume_fill_min;
 
-        // Known openings are conservatively kept as triangles until M06 can associate
-        // each opening with a component and prove that a primitive preserves its clearance.
-        if (protect_openings || !metrics.closed) {
+        // Openings discovered by either the source metadata or spatial analysis
+        // keep the conservative mesh path. A single protected aperture must not
+        // be replaced by a bounding primitive that may seal it.
+        if (protect_openings || !metrics.closed || !uniform_component_surface) {
             if (config.allow_mesh_faces) {
                 append_mesh_faces(geometry, component, vertex_remap, model, config, result);
                 if (!result.diagnostics.errors.empty() &&
@@ -381,14 +450,14 @@ BasicCollisionResult generate_basic_collision(
             model.spheres.push_back({
                 {static_cast<float>(center.x), static_cast<float>(center.y), static_cast<float>(center.z)},
                 static_cast<float>(radius),
-                {static_cast<std::uint8_t>(config.surface_classification.default_surface), 0u, 0u, 0u}
+                {static_cast<std::uint8_t>(component_surface), 0u, 0u, 0u}
             });
             ++result.generated_spheres;
         } else if (can_box) {
             model.boxes.push_back({
                 {static_cast<float>(component.bounds.min.x), static_cast<float>(component.bounds.min.y), static_cast<float>(component.bounds.min.z)},
                 {static_cast<float>(component.bounds.max.x), static_cast<float>(component.bounds.max.y), static_cast<float>(component.bounds.max.z)},
-                {static_cast<std::uint8_t>(config.surface_classification.default_surface), 0u, 0u, 0u}
+                {static_cast<std::uint8_t>(component_surface), 0u, 0u, 0u}
             });
             ++result.generated_boxes;
         } else if (config.allow_mesh_faces) {
