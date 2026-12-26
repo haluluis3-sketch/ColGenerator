@@ -383,6 +383,14 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     hash.integer(static_cast<std::uint64_t>(geometry.normals.size()));
     for (const auto& normal : geometry.normals) hash_vec3(hash, normal);
 
+    hash.integer(static_cast<std::uint64_t>(geometry.uv_sets.size()));
+    for (const auto& uv_set : geometry.uv_sets) {
+        hash.integer(static_cast<std::uint64_t>(uv_set.size()));
+        for (const float value : uv_set) hash.real(value);
+    }
+    hash.integer(static_cast<std::uint64_t>(geometry.vertex_colors_rgba.size()));
+    for (const std::uint8_t value : geometry.vertex_colors_rgba) hash.integer(value);
+
     hash.integer(static_cast<std::uint64_t>(geometry.triangles.size()));
     for (const auto& triangle : geometry.triangles) {
         hash.integer(triangle.i0);
@@ -412,6 +420,11 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(geometry_ref.first_triangle);
         hash.integer(geometry_ref.triangle_count);
         hash.integer(geometry_ref.source_chunk_offset);
+        hash.integer(geometry_ref.renderware_flags);
+        hash.integer(geometry_ref.first_uv_set);
+        hash.integer(geometry_ref.first_color_byte);
+        hash.integer(geometry_ref.color_byte_count);
+        for (const double value : geometry_ref.morph_target_sphere) hash.real(value);
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_normals));
         hash.integer(geometry_ref.uv_set_count);
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_vertex_colors));
