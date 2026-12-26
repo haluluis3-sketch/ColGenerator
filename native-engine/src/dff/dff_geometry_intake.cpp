@@ -3,6 +3,7 @@
 #include "colgen/dff/dff_chunk_parser.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -80,7 +81,7 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
     for (std::size_t i = 0; i < document.frames.size(); ++i) {
         const Frame& source = document.frames[i];
         const FrameNode& projected = canonical.frames[i];
-        const std::array<double, 12> expected{
+        const std::array<float, 12> expected{
             source.right[0], source.right[1], source.right[2],
             source.up[0], source.up[1], source.up[2],
             source.at[0], source.at[1], source.at[2],
@@ -91,9 +92,19 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
         };
         if (projected.frame_id != static_cast<std::int32_t>(i) ||
             projected.parent_frame_id != source.parent_index ||
-            projected.source_flags != source.flags) return false;
+            projected.source_flags != source.flags ||
+            projected.source_transform_finite != source.transform_finite ||
+            projected.first_non_finite_component != source.first_non_finite_component ||
+            projected.first_non_finite_bits != source.first_non_finite_bits) return false;
         for (std::size_t component = 0; component < expected.size(); ++component) {
-            if (projected.local_transform.m[matrix_indices[component]] != expected[component]) {
+            const std::uint32_t bits = std::bit_cast<std::uint32_t>(expected[component]);
+            if (projected.source_transform_bits[component] != bits) return false;
+            const double projected_value = projected.local_transform.m[matrix_indices[component]];
+            if (std::isfinite(expected[component])) {
+                if (projected_value != static_cast<double>(expected[component])) return false;
+            } else if (std::isnan(expected[component])) {
+                if (!std::isnan(projected_value)) return false;
+            } else if (projected_value != static_cast<double>(expected[component])) {
                 return false;
             }
         }
@@ -378,6 +389,19 @@ DffGeometryIntakeResult intake_dff_geometry(
         node.local_transform.m[13] = frame.position[1];
         node.local_transform.m[14] = frame.position[2];
         node.source_flags = frame.flags;
+        const std::array<float, 12> source_values{
+            frame.right[0], frame.right[1], frame.right[2],
+            frame.up[0], frame.up[1], frame.up[2],
+            frame.at[0], frame.at[1], frame.at[2],
+            frame.position[0], frame.position[1], frame.position[2]
+        };
+        for (std::size_t component = 0; component < source_values.size(); ++component) {
+            node.source_transform_bits[component] =
+                std::bit_cast<std::uint32_t>(source_values[component]);
+        }
+        node.source_transform_finite = frame.transform_finite;
+        node.first_non_finite_component = frame.first_non_finite_component;
+        node.first_non_finite_bits = frame.first_non_finite_bits;
         canonical.frames.push_back(std::move(node));
     }
 
