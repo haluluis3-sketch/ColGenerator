@@ -81,7 +81,7 @@ int main() {
             0x50eU,39056125U,39056121U,39056120U
         };
         const std::array<std::string,4> expected_plugin_digests{
-            "c28600da9d9fef44832d2a1680cb9f1a91359112b49a98a2726a1869e9e95c91",
+            "3b57d7450ea67e88bab81b51602d581a0f8c52ae6e5dbcd351a55cc3734500b0",
             "f4e3f0b04771c047e227c9ecaba65d3fe2fd0e1eee0a7552b956d1a7c535a7cf",
             "74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0",
             "d09bd87927ea5983584577dcf884462e5b4ea055bdd1d5224efccf9e77612bb9"
@@ -101,11 +101,7 @@ int main() {
                     plugin.decode_state == (plugin_index == 0U
                         ? colgen::SourcePluginDecodeState::Decoded
                         : colgen::SourcePluginDecodeState::Opaque) &&
-                    plugin.payload_sha256.size() == 64U;
-                if (plugin_index > 0U) {
-                    plugin_inventory_ok = plugin_inventory_ok &&
-                        plugin.payload_sha256 == expected_plugin_digests[plugin_index];
-                }
+                    plugin.payload_sha256 == expected_plugin_digests[plugin_index];
             }
         }
         ok &= expect(plugin_inventory_ok,
