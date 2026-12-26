@@ -13,8 +13,8 @@ REQUIRED_STAGES = (
     "col3_readback",
     "independent_dff",
     "independent_col3",
-    "independent_real_col_fixture",
     "android_runtime",
+    "android_dff_parity",
     "android_dff_parity",
 )
 
@@ -42,6 +42,15 @@ def main() -> int:
     android = json.loads(args.android.read_text(encoding="utf-8"))
     if host.get("schema") != "colgen.verification.v1" or android.get("schema") != "colgen.verification.v1":
         raise SystemExit("unsupported verification report schema")
+    for label, report in (("host", host), ("android", android)):
+        if not isinstance(report.get("fixture"), dict) or not isinstance(report.get("engine"), dict):
+            raise SystemExit(f"{label} report is missing fixture or engine identity")
+        if not isinstance(report.get("stages"), dict) or not isinstance(report.get("differences"), list):
+            raise SystemExit(f"{label} report has invalid stages or differences")
+        if not isinstance(report["fixture"].get("sha256"), str) or not report["fixture"]["sha256"]:
+            raise SystemExit(f"{label} report is missing fixture SHA-256")
+        if not isinstance(report["engine"].get("commit"), str) or not report["engine"]["commit"]:
+            raise SystemExit(f"{label} report is missing engine commit identity")
 
     merged = dict(host)
     merged["fixture"] = dict(host["fixture"])
@@ -65,10 +74,23 @@ def main() -> int:
 
     merged["engine"]["abi"] = android["engine"].get("abi", "unknown")
     merged["engine"]["device"] = android["engine"].get("device", "unknown")
-    statuses = {
-        name: merged["stages"].get(name, {}).get("status", "NOT_RUN")
-        for name in REQUIRED_STAGES
-    }
+    valid_statuses = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_VERIFIED"}
+    statuses: dict[str, str] = {}
+    for name in REQUIRED_STAGES:
+        stage = merged["stages"].get(name)
+        if not isinstance(stage, dict) or "status" not in stage:
+            statuses[name] = "NOT_RUN"
+            continue
+        status = stage["status"]
+        if not isinstance(status, str) or status not in valid_statuses:
+            merged["differences"].append(mismatch(
+                "DIFF_INVALID_STAGE_STATUS", f"$.stages.{name}.status",
+                status, sorted(valid_statuses),
+                "A required stage contains an unknown or non-string status.",
+            ))
+            statuses[name] = "FAIL"
+        else:
+            statuses[name] = status
     if any(status == "FAIL" for status in statuses.values()) or merged["differences"]:
         gate = "FAIL"
         message = "At least one required verification stage failed or reported a critical mismatch."

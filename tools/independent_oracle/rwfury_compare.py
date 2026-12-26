@@ -24,16 +24,9 @@ COL_FLOAT_TOLERANCE = 1.0e-7
 
 
 def float_equal(left: Any, right: Any, tolerance: float) -> bool:
-    if left is None:
-        try:
-            return not math.isfinite(float(right))
-        except (TypeError, ValueError):
-            return right is None
-    if right is None:
-        try:
-            return not math.isfinite(float(left))
-        except (TypeError, ValueError):
-            return left is None
+    # Missing values are structural states, never aliases for NaN or infinity.
+    if left is None or right is None:
+        return left is None and right is None
     try:
         a, b = float(left), float(right)
     except (TypeError, ValueError):
@@ -48,6 +41,13 @@ def float_equal(left: Any, right: Any, tolerance: float) -> bool:
 class Differential:
     def __init__(self) -> None:
         self.differences: list[dict[str, Any]] = []
+        self.field_coverage: list[dict[str, Any]] = []
+
+    def unsupported(self, path: str, reason: str, mandatory: bool = True) -> None:
+        self.field_coverage.append({
+            "path": path, "status": "UNSUPPORTED",
+            "mandatory": mandatory, "reason": reason,
+        })
 
     def mismatch(
         self,
@@ -88,7 +88,6 @@ class Differential:
                     code, f"{path}[{index}]", a, b, message,
                     {"absolute": tolerance, "relative": tolerance},
                 )
-                return
 
 
 def flatten_pairs(values: list[tuple[float, float]]) -> list[float]:
@@ -273,18 +272,34 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
     diff.exact("DIFF_COL3_STRUCTURE", "$.boxes.length",
                cpp["box_count"], len(model.boxes), "COL box count differs.")
     cpp_faces = cpp["faces"]
-    ref_faces = [[face.a, face.b, face.c, face.material, 0, 0, face.light]
+    # rwfury 0.6.1 ColFace exposes exactly a, b, c, material and light.
+    # Compare only sourced fields; never fabricate reference padding.
+    ref_faces = [[face.a, face.b, face.c, face.material, face.light]
                  for face in model.faces]
-    diff.exact("DIFF_COL3_FACE", "$.faces", cpp_faces, ref_faces,
-               "COL face indices or surface fields differ.")
+    cpp_face_projection = [[row[0], row[1], row[2], row[3], row[6]]
+                           for row in cpp_faces]
+    diff.exact("DIFF_COL3_FACE", "$.faces", cpp_face_projection, ref_faces,
+               "COL face indices, material, or light differ.")
+    diff.unsupported(
+        "$.faces.canonical_slots[4:6]",
+        "rwfury 0.6.1 ColFace does not expose these canonical face slots; independent semantic verification is unavailable.",
+        mandatory=True,
+    )
     diff.numbers("DIFF_COL3_VERTEX", "$.shadow_vertices",
                  flatten_vec3(cpp["shadow_vertices"]), flatten_vec3(model.shadow_vertices),
                  "COL3 shadow vertex coordinates differ.", COL_FLOAT_TOLERANCE)
     cpp_shadow_faces = cpp["shadow_faces"]
-    ref_shadow_faces = [[face.a, face.b, face.c, face.material, 0, 0, face.light]
+    ref_shadow_faces = [[face.a, face.b, face.c, face.material, face.light]
                         for face in model.shadow_faces]
-    diff.exact("DIFF_COL3_FACE", "$.shadow_faces", cpp_shadow_faces, ref_shadow_faces,
-               "COL3 shadow face indices or surface fields differ.")
+    cpp_shadow_projection = [[row[0], row[1], row[2], row[3], row[6]]
+                             for row in cpp_shadow_faces]
+    diff.exact("DIFF_COL3_FACE", "$.shadow_faces", cpp_shadow_projection, ref_shadow_faces,
+               "COL3 shadow face indices, material, or light differ.")
+    diff.unsupported(
+        "$.shadow_faces.canonical_slots[4:6]",
+        "rwfury 0.6.1 ColFace does not expose these canonical shadow-face slots; independent semantic verification is unavailable.",
+        mandatory=True,
+    )
 
 
 def main() -> int:
@@ -305,33 +320,35 @@ def main() -> int:
     source_sha = hashlib.sha256(dff_bytes).hexdigest()
     col3_sha = hashlib.sha256(col3_bytes).hexdigest()
 
-    diff = Differential()
+    identity_diff = Differential()
+    dff_diff = Differential()
+    col_diff = Differential()
     if source_sha != report["fixture"]["sha256"]:
-        diff.mismatch("DIFF_FIXTURE_IDENTITY", "$.fixture.sha256",
-                      report["fixture"]["sha256"], source_sha,
-                      "C++ and rwfury did not receive identical DFF bytes.")
+        identity_diff.mismatch("DIFF_FIXTURE_IDENTITY", "$.fixture.sha256",
+                               report["fixture"]["sha256"], source_sha,
+                               "C++ and rwfury did not receive identical DFF bytes.")
     if canonical_dff["fixture"]["sha256"] != source_sha:
-        diff.mismatch("DIFF_FIXTURE_IDENTITY", "$.canonical_dff.fixture.sha256",
-                      canonical_dff["fixture"]["sha256"], source_sha,
-                      "Canonical DFF projection is not bound to the supplied fixture.")
+        identity_diff.mismatch("DIFF_FIXTURE_IDENTITY", "$.canonical_dff.fixture.sha256",
+                               canonical_dff["fixture"]["sha256"], source_sha,
+                               "Canonical DFF projection is not bound to the supplied fixture.")
     expected_col_sha = report["stages"]["col3_generation"].get("sha256")
     if expected_col_sha != col3_sha:
-        diff.mismatch("DIFF_COL3_IDENTITY", "$.col3.sha256",
-                      expected_col_sha, col3_sha,
-                      "COL3 file hash differs from the C++ generation report.")
+        identity_diff.mismatch("DIFF_COL3_IDENTITY", "$.col3.sha256",
+                               expected_col_sha, col3_sha,
+                               "COL3 file hash differs from the C++ generation report.")
 
     try:
         reference_dff = Dff.from_bytes(dff_bytes)
-        compare_dff(canonical_dff, reference_dff, diff)
+        compare_dff(canonical_dff, reference_dff, dff_diff)
         report["stages"]["independent_dff"] = {
-            "status": "FAIL" if diff.differences else "PASS",
+            "status": "FAIL" if dff_diff.differences else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
             "geometry_count": len(reference_dff.geometries),
             "atomic_count": len(reference_dff.atomics),
             "frame_count": len(reference_dff.frames),
         }
     except Exception as error:  # Reference parse failures are evidence, not silent skips.
-        diff.mismatch("DIFF_REFERENCE_PARSE", "$.independent_dff",
+        dff_diff.mismatch("DIFF_REFERENCE_PARSE", "$.independent_dff",
                       "C++ parser succeeded", f"{type(error).__name__}: {error}",
                       "rwfury failed to parse the same DFF bytes.")
         report["stages"]["independent_dff"] = {
@@ -339,17 +356,17 @@ def main() -> int:
             "error": f"{type(error).__name__}: {error}",
         }
 
-    before_col = len(diff.differences)
     try:
-        compare_col3(canonical_col3, col3_bytes, diff)
+        compare_col3(canonical_col3, col3_bytes, col_diff)
+        unsupported_mandatory = any(item.get("mandatory") for item in col_diff.field_coverage)
         report["stages"]["independent_col3"] = {
-            "status": "FAIL" if len(diff.differences) > before_col else "PASS",
+            "status": "FAIL" if col_diff.differences else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
             "byte_size": len(col3_bytes),
             "sha256": col3_sha,
         }
     except Exception as error:
-        diff.mismatch("DIFF_REFERENCE_PARSE", "$.independent_col3",
+        col_diff.mismatch("DIFF_REFERENCE_PARSE", "$.independent_col3",
                       "C++ COL3 readback succeeded", f"{type(error).__name__}: {error}",
                       "rwfury failed to parse the generated COL3 bytes.")
         report["stages"]["independent_col3"] = {
@@ -357,14 +374,36 @@ def main() -> int:
             "error": f"{type(error).__name__}: {error}",
         }
 
-    report["differences"] = diff.differences
+    # Preserve upstream C++ diagnostics; append oracle findings with provenance.
+    upstream_differences = list(report.get("differences", []))
+    oracle_differences = [
+        {**item, "provenance": "rwfury_compare", "reference": f"rwfury=={RW_FURY_VERSION}"}
+        for item in identity_diff.differences + dff_diff.differences + col_diff.differences
+    ]
+    report["differences"] = upstream_differences + oracle_differences
+    report["field_coverage"] = {
+        "independent_dff": dff_diff.field_coverage,
+        "independent_col3": col_diff.field_coverage,
+    }
     required = [
         "dff_intake", "col3_generation", "col3_readback",
         "independent_dff", "independent_col3", "android_runtime",
+        "android_dff_parity",
     ]
     statuses = [report.get("stages", {}).get(name, {}).get("status", "NOT_RUN")
                 for name in required]
-    if any(status == "FAIL" for status in statuses) or diff.differences:
+    valid_statuses = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_VERIFIED"}
+    invalid_statuses = [status for status in statuses
+                        if not isinstance(status, str) or status not in valid_statuses]
+    if invalid_statuses:
+        report["differences"].append({
+            "code": "DIFF_INVALID_STAGE_STATUS", "severity": "CRITICAL",
+            "path": "$.stages",
+            "message": "A required stage has an unknown or non-string status.",
+            "cpp_value": statuses, "reference_value": sorted(valid_statuses),
+            "provenance": "rwfury_compare",
+        })
+    if any(status == "FAIL" for status in statuses) or report["differences"]:
         gate_status = "FAIL"
     elif all(status == "PASS" for status in statuses):
         gate_status = "PASS"
@@ -385,7 +424,7 @@ def main() -> int:
         "rwfury_version": RW_FURY_VERSION,
         "dff_status": report["stages"]["independent_dff"]["status"],
         "col3_status": report["stages"]["independent_col3"]["status"],
-        "difference_count": len(diff.differences),
+        "difference_count": len(report["differences"]),
         "release_gate": gate_status,
     }, indent=2))
     return 1 if gate_status == "FAIL" else 0
