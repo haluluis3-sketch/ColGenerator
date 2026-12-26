@@ -143,11 +143,12 @@ DffCollisionPipelineResult generate_col_from_dff(
     if (!intake.ok || intake.source == nullptr) {
         return failure(std::string("DFF Geometry Intake gagal: ") + intake.error);
     }
-    const DffDocument& document = intake.decoded_document;
+    const std::vector<Frame>& frames = intake.frames;
+    const std::vector<Atomic>& atomics = intake.atomics;
     const colgen::CanonicalGeometry& source_geometry = intake.source->geometry();
-    if (document.frames.empty() || document.geometries.empty() || document.atomics.empty() ||
-        source_geometry.geometries.size() != document.geometries.size() ||
-        source_geometry.atomics.size() != document.atomics.size()) {
+    if (frames.empty() || intake.geometry_count == 0U || atomics.empty() ||
+        source_geometry.geometries.size() != intake.geometry_count ||
+        source_geometry.atomics.size() != atomics.size()) {
         return failure("M1 SourceGeometry tidak konsisten dengan identitas DFF hasil decoding.");
     }
 
@@ -155,22 +156,22 @@ DffCollisionPipelineResult generate_col_from_dff(
     // usable world transform. Light/camera attachment frames are retained and
     // structurally validated by the document decoder, but do not participate
     // in collision geometry and must not block an otherwise valid static mesh.
-    std::vector<Transform> world(document.frames.size());
-    std::vector<std::uint8_t> transform_state(document.frames.size(), 0U);
-    for (const Atomic& atomic : document.atomics) {
-        if (atomic.frame_index >= document.frames.size()) {
+    std::vector<Transform> world(frames.size());
+    std::vector<std::uint8_t> transform_state(frames.size(), 0U);
+    for (const Atomic& atomic : atomics) {
+        if (atomic.frame_index >= frames.size()) {
             return failure("Atomic frame index is outside FrameList.");
         }
         std::size_t current = atomic.frame_index;
         while (true) {
-            const Frame& frame = document.frames[current];
+            const Frame& frame = frames[current];
             if (!frame.transform_finite) {
                 return failure(non_finite_frame_message(current, frame));
             }
             if (frame.parent_index < 0) break;
             current = static_cast<std::size_t>(frame.parent_index);
         }
-        if (!build_world_transform(atomic.frame_index, document.frames, world, transform_state)) {
+        if (!build_world_transform(atomic.frame_index, frames, world, transform_state)) {
             return failure("Atomic FrameList world transform is singular or numerically invalid at frame " +
                            std::to_string(atomic.frame_index) + ".");
         }
@@ -187,9 +188,9 @@ DffCollisionPipelineResult generate_col_from_dff(
 
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
-    for (std::size_t atomic_index = 0; atomic_index < document.atomics.size(); ++atomic_index) {
-        const Atomic& atomic = document.atomics[atomic_index];
-        if (atomic.geometry_index >= document.geometries.size() ||
+    for (std::size_t atomic_index = 0; atomic_index < atomics.size(); ++atomic_index) {
+        const Atomic& atomic = atomics[atomic_index];
+        if (atomic.geometry_index >= intake.geometry_count ||
             atomic.frame_index >= world.size()) {
             return failure("Atomic merujuk Geometry atau Frame di luar batas.");
         }
@@ -293,8 +294,8 @@ DffCollisionPipelineResult generate_col_from_dff(
     result.ok = true;
     result.input_vertices = static_cast<std::uint32_t>(expanded_vertices);
     result.input_triangles = static_cast<std::uint32_t>(expanded_triangles);
-    result.geometry_count = static_cast<std::uint32_t>(document.geometries.size());
-    result.atomic_count = static_cast<std::uint32_t>(document.atomics.size());
+    result.geometry_count = intake.geometry_count;
+    result.atomic_count = intake.atomic_count;
     result.generated_spheres = generated.generated_spheres;
     result.generated_boxes = generated.generated_boxes;
     result.generated_faces = generated.generated_faces;
