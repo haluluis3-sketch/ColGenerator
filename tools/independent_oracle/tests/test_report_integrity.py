@@ -18,9 +18,11 @@ ORACLE = ROOT / "tools" / "independent_oracle"
 
 # The comparison module's pure helpers do not need rwfury installed.
 rwfury = types.ModuleType("rwfury")
+rwfury.__path__ = []
 rwfury.Col = object
 rwfury.Dff = object
 parts = types.ModuleType("rwfury.dff_parts")
+parts.__path__ = []
 mesh_export = types.ModuleType("rwfury.dff_parts.mesh_export")
 mesh_export.expand_bin_mesh_indices = lambda indices, flags: indices
 sys.modules.setdefault("rwfury", rwfury)
