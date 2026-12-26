@@ -140,7 +140,10 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
             ref.first_bin_mesh_triangle != bin_triangle_cursor ||
             ref.first_bin_mesh_split != split_cursor || ref.bin_mesh_face_type != data.bin_mesh_face_type ||
             ref.renderware_flags != data.flags || ref.uv_set_count != data.uv_set_count ||
-            ref.has_normals != morph.has_normals ||
+            ref.morph_target_count != data.morph_targets.size() ||
+            ref.has_positions != morph.has_positions || ref.has_normals != morph.has_normals ||
+            ref.has_bin_mesh != data.has_bin_mesh ||
+            ref.bin_mesh_indices_present != data.bin_mesh_indices_present ||
             ref.material_count != decoded.material_definitions.size() ||
             ref.material_slot_count != decoded.material_definition_for_slot.size() ||
             ref.struct_triangle_count != data.struct_triangles.size() ||
@@ -193,6 +196,8 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
                 projected.source_geometry_index != geometry_index ||
                 projected.source_definition_index != material_index ||
                 projected.renderware_flags != source.flags ||
+                projected.source_reserved != source.reserved ||
+                projected.textured_marker != source.textured_marker ||
                 projected.color_rgba != source.color_rgba ||
                 projected.textured != source.textured ||
                 projected.ambient != source.ambient ||
@@ -314,7 +319,8 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
         const Atomic& source = document.atomics[i];
         const AtomicRef& projected = canonical.atomics[i];
         if (projected.atomic_index != i || projected.frame_id != static_cast<std::int32_t>(source.frame_index) ||
-            projected.geometry_index != source.geometry_index || projected.source_flags != source.flags) return false;
+            projected.geometry_index != source.geometry_index || projected.source_flags != source.flags ||
+            projected.source_reserved != source.reserved) return false;
     }
     return true;
 }
@@ -488,6 +494,10 @@ DffGeometryIntakeResult intake_dff_geometry(
         identity.first_bin_mesh_split = static_cast<std::uint32_t>(canonical.bin_mesh_splits.size());
         identity.bin_mesh_split_count = static_cast<std::uint32_t>(data.bin_mesh_splits.size());
         identity.bin_mesh_face_type = data.bin_mesh_face_type;
+        identity.morph_target_count = static_cast<std::uint32_t>(data.morph_targets.size());
+        identity.has_positions = data.morph_targets[0].has_positions;
+        identity.has_bin_mesh = data.has_bin_mesh;
+        identity.bin_mesh_indices_present = data.bin_mesh_indices_present;
         identity.morph_target_sphere = {
             data.morph_targets[0].sphere[0], data.morph_targets[0].sphere[1],
             data.morph_targets[0].sphere[2], data.morph_targets[0].sphere[3]
@@ -541,6 +551,8 @@ DffGeometryIntakeResult intake_dff_geometry(
             material.source_geometry_index = static_cast<std::uint32_t>(geometry_index);
             material.source_definition_index = static_cast<std::uint32_t>(material_index);
             material.renderware_flags = source.flags;
+            material.source_reserved = source.reserved;
+            material.textured_marker = source.textured_marker;
             material.color_rgba = source.color_rgba;
             material.textured = source.textured;
             material.ambient = source.ambient;
@@ -634,7 +646,8 @@ DffGeometryIntakeResult intake_dff_geometry(
             static_cast<std::uint32_t>(atomic_index),
             static_cast<std::int32_t>(atomic.frame_index),
             atomic.geometry_index,
-            atomic.flags
+            atomic.flags,
+            atomic.reserved
         });
     }
 
