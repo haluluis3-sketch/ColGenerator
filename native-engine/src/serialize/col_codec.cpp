@@ -311,6 +311,12 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
         "COL2/COL3 face records encode material and light only; non-zero face flag or brightness would be lost.");
   r.diagnostics.status=ValidationStatus::Unsupported;return r;
  }
+ if(!std::isfinite(c.max_quantization_error_eq)||c.max_quantization_error_eq<0.0){
+  error(r.diagnostics,"ERR_COL_QUANTIZATION_CONFIG",
+        "Maximum quantization error must be finite and non-negative.");
+  r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;
+  return r;
+ }
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
  r.face_quantization=evaluate_face_quantization(m.vertices,m.faces);
