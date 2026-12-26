@@ -73,6 +73,34 @@ std::vector<std::uint8_t> make_geometry_struct() {
     return payload;
 }
 
+std::vector<std::uint8_t> make_three_uv_geometry_struct() {
+    std::vector<std::uint8_t> payload;
+    append_u16(payload, 0x9cU);  // TEXTURED | PRELIT | NORMALS | TEXTURED2
+    payload.push_back(3U);       // Three declared UV sets; must not be truncated to two.
+    payload.push_back(0U);       // Non-native geometry
+    append_u32(payload, 1U);
+    append_u32(payload, 3U);
+    append_u32(payload, 1U);
+    for (std::uint8_t i = 0; i < 12U; ++i) payload.push_back(i);
+    for (std::uint32_t set = 0; set < 3U; ++set) {
+        const float offset = static_cast<float>(set) * 10.0F;
+        const float uvs[] = {offset,0.0F, offset+1.0F,0.0F, offset,1.0F};
+        for (float value : uvs) append_f32(payload, value);
+    }
+    append_u16(payload, 1U);
+    append_u16(payload, 0U);
+    append_u16(payload, 0U);
+    append_u16(payload, 2U);
+    for (float value : {0.0F,0.0F,0.0F,1.0F}) append_f32(payload, value);
+    append_u32(payload, 1U);
+    append_u32(payload, 1U);
+    const float positions[] = {0,0,0, 1,0,0, 0,1,0};
+    const float normals[] = {0,0,1, 0,0,1, 0,0,1};
+    for (float value : positions) append_f32(payload, value);
+    for (float value : normals) append_f32(payload, value);
+    return payload;
+}
+
 std::vector<std::uint8_t> make_bin_mesh(std::uint32_t face_type = 0U) {
     std::vector<std::uint8_t> payload;
     append_u32(payload, face_type);
@@ -197,6 +225,26 @@ int main() {
                          geometry.bin_mesh_triangles[0].indices[2] == 2U,
                          "BinMesh triangle indices should be decoded");
         }
+    }
+
+    // TEXTURED2 carries the declared UV set count. Keep all sets (up to
+    // the configured capacity) instead of silently decoding only the first two.
+    std::vector<std::uint8_t> three_uv_geometry_payload;
+    append(three_uv_geometry_payload, chunk(1U, make_three_uv_geometry_struct()));
+    const auto three_uv_dff = chunk(16U, chunk(15U, three_uv_geometry_payload));
+    const auto three_uv_parsed = colgen::dff::parse_dff_chunks(three_uv_dff);
+    const auto* three_uv_chunk = find_geometry(three_uv_parsed);
+    if (three_uv_chunk != nullptr) {
+        const auto three_uv_decoded = colgen::dff::decode_geometry(*three_uv_chunk, three_uv_dff);
+        ok &= expect(three_uv_decoded.ok(), "three declared UV sets should decode");
+        if (three_uv_decoded.ok()) {
+            ok &= expect(three_uv_decoded.geometry.uv_sets.size() == 3U &&
+                         three_uv_decoded.geometry.uv_sets[2].size() == 6U &&
+                         three_uv_decoded.geometry.uv_sets[2][0] == 20.0F,
+                         "third UV set remains aligned to vertices and preserves its values");
+        }
+    } else {
+        ok &= expect(false, "three-UV geometry chunk should be present");
     }
 
     const auto strip_dff = make_dff(1U);
