@@ -80,6 +80,26 @@ This note records external implementation references relevant to ColGenerator's 
 - A synthetic P3 regression now exercises a two-level Frame hierarchy with parent rotation and child translation, checking the resulting COL3 bounds. Non-uniform-scale and mirrored-winding fixtures, plus broader real-file transform parity, remain open.
 - P4 independent-parser comparison on hash-pinned real GTA SA DFF/COL fixtures remains open.
 
+## Real fixture observation: barrio3b_lae.dff
+
+A user-supplied copy was inspected on 2026-12-26. Its external download URL/original archive provenance was not supplied, so this record identifies the exact tested bytes but does not claim an independently verified upstream origin.
+
+- Filename: `barrio3b_lae.dff`
+- Byte size: 83,478
+- SHA-256: `2f85548bf5cc02153fb1cb472963a1f8a67bb6cf22c49f1972a53d4136cd5396`
+- Root: one CLUMP at offset 0; RenderWare library ID `0x1803FFFF`, normalized version `0x36003`.
+- CLUMP STRUCT: 1 Atomic, 2 Lights, 0 Cameras.
+- FrameList: 3 Frames. Frame 0 is finite and is used by the Atomic. Frames 1 and 2 contain non-finite translation components and are referenced by the two Light attachments; those frames are not part of this Atomic's collision transform chain.
+- GeometryList: one non-native Geometry at chunk-header offset 358.
+- Geometry STRUCT: flags `0x002E`, one UV set, 1,682 vertices, 1,678 STRUCT triangles, one morph target. Prelight RGBA is present. Morph target positions are present; morph target normals are absent.
+- BinMesh: triangle-list face type, 10 material splits, 5,034 indices (1,678 triangles), all indices in range 0..1,681. Every vertex is referenced.
+- BinMesh and STRUCT topology contain the same 1,678 oriented triangles as a multiset; the BinMesh order is material-split order, so only 44 triangles match at the same sequence position. No zero-area triangles were observed in the source-coordinate check using a 1e-12 area threshold.
+- Source-coordinate AABB: min `(-7.27024841, -4.30705261, -2.74939728)`, max `(7.28001404, 4.42291451, 2.75562382)`.
+- MaterialList has 10 new material definitions. STRUCT triangle material fields are all zero, while BinMesh splits reference material slots 0 through 9; collision material binding must therefore use the selected BinMesh split bindings rather than assume STRUCT triangle material values describe the split topology.
+- Geometry Extension children include BinMesh (1294 / `0x50E`), Breakable Model (39056125), Extra Vert Color (39056121), and 2d Effect (39056120). The latter three are currently opaque to the canonical Geometry projection. Their presence is a concrete M2 coverage gap: preserve an explicit opaque-plugin inventory (ID, source offset, payload length and digest) or document a deliberate unsupported/ignored policy before claiming full source-metadata parity.
+
+These observations were measured directly from the supplied bytes with an independent bounded chunk/field inspection. They are not yet a claim that ColGenerator's current parser was executed against this uploaded byte array in CI. The user's earlier Android diagnostic reports successful processing of a file with this name and the expected 1,682/1,678 counts, but it did not record the input hash or APK commit, so it cannot be cryptographically tied to this exact upload.
+
 ## Important semantic boundary
 
 RenderWare MaterialList indices are render-material references, not GTA SA physical collision surface IDs. The collision surface byte must come from an explicit, documented mapping or a deliberate default policy. A material's ordinal, texture name, or diffuse color must not be silently treated as a physical surface classification.
