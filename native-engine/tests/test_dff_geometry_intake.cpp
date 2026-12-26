@@ -1,4 +1,5 @@
 #include "colgen/dff/dff_geometry_intake.hpp"
+#include "colgen/geometry_lifecycle.hpp"
 
 #include <array>
 #include <bit>
@@ -39,6 +40,12 @@ Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
     Bytes mlp; append(mlp,chunk(1U,mls)); append(mlp,chunk(7U,chunk(1U,ms)));
     Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,1U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
     Bytes ext; append(ext,chunk(0x50eU,bm));
+    const Bytes breakable_payload{0x10U,0x20U,0x30U,0x40U};
+    const Bytes extra_color_payload{0x01U,0x02U,0x03U,0x04U,0x05U};
+    const Bytes effects_payload{0xa1U,0xb2U,0xc3U};
+    append(ext,chunk(39056125U,breakable_payload));
+    append(ext,chunk(39056121U,extra_color_payload));
+    append(ext,chunk(39056120U,effects_payload));
     Bytes gp; append(gp,chunk(1U,gs)); append(gp,chunk(8U,mlp)); append(gp,chunk(3U,ext));
     Bytes gls; u32(gls,2U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp)); append(glp,chunk(15U,gp));
     Bytes as; u32(as,0U); u32(as,0U); u32(as,0x11U); u32(as,0x101U);
@@ -69,6 +76,40 @@ int main() {
     if(result.ok && result.source) {
         const auto& source=*result.source;
         const auto& g=source.geometry();
+
+        const std::array<std::uint32_t,4> expected_plugin_ids{
+            0x50eU,39056125U,39056121U,39056120U
+        };
+        const std::array<std::string,4> expected_plugin_digests{
+            colgen::geometry::compute_sha256_hex(Bytes{ }.data(), 0U),
+            colgen::geometry::compute_sha256_hex(breakable_payload.data(), breakable_payload.size()),
+            colgen::geometry::compute_sha256_hex(extra_color_payload.data(), extra_color_payload.size()),
+            colgen::geometry::compute_sha256_hex(effects_payload.data(), effects_payload.size())
+        };
+        bool plugin_inventory_ok = g.source_plugins.size() == 8U &&
+            g.geometries.size() == 2U &&
+            g.geometries[0].first_source_plugin == 0U &&
+            g.geometries[0].source_plugin_count == 4U &&
+            g.geometries[1].first_source_plugin == 4U &&
+            g.geometries[1].source_plugin_count == 4U;
+        for (std::size_t geometry_index = 0; plugin_inventory_ok && geometry_index < 2U; ++geometry_index) {
+            for (std::size_t plugin_index = 0; plugin_index < expected_plugin_ids.size(); ++plugin_index) {
+                const auto& plugin = g.source_plugins[geometry_index * 4U + plugin_index];
+                plugin_inventory_ok = plugin_inventory_ok &&
+                    plugin.geometry_index == geometry_index &&
+                    plugin.plugin_id == expected_plugin_ids[plugin_index] &&
+                    plugin.decode_state == (plugin_index == 0U
+                        ? colgen::SourcePluginDecodeState::Decoded
+                        : colgen::SourcePluginDecodeState::Opaque) &&
+                    plugin.payload_sha256.size() == 64U;
+                if (plugin_index > 0U) {
+                    plugin_inventory_ok = plugin_inventory_ok &&
+                        plugin.payload_sha256 == expected_plugin_digests[plugin_index];
+                }
+            }
+        }
+        ok &= expect(plugin_inventory_ok,
+            "Geometry plugin inventory preserves BinMesh and opaque plugin IDs, ranges, decode states, and payload digests");
 
         bool geometry_offsets_match = parsed.ok() && clump != nullptr;
         const colgen::dff::Chunk* source_geometry_list = nullptr;
