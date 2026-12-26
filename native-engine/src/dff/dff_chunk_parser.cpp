@@ -324,19 +324,35 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
     const std::uint8_t declared_uv_sets = geometry.uv_set_count;
     const bool has_single_uv_set = (geometry.flags & kFlagTextured) != 0U;
     const bool has_multiple_uv_sets = (geometry.flags & kFlagTextured2) != 0U;
-    if (has_single_uv_set && has_multiple_uv_sets) {
-        geometry.uv_set_count = 2U;  // rwparser reads one TEXTURED set plus one TEXTURED2 set.
+
+    // TEXTURED implies one set for legacy files whose count byte is zero.
+    // TEXTURED2 uses the declared count (which may exceed two); when both
+    // flags are set, do not truncate a valid 3..8-set geometry to two arrays.
+    if (has_multiple_uv_sets) {
+        if (declared_uv_sets == 0U && has_single_uv_set) {
+            geometry.uv_set_count = 2U;
+        } else if (declared_uv_sets < 2U) {
+            return geometry_failure(ParseError::InvalidGeometryStruct, structure->payload_offset + 2U,
+                                   "TEXTURED2 requires at least two declared texture-coordinate sets.");
+        } else {
+            geometry.uv_set_count = declared_uv_sets;
+        }
     } else if (has_single_uv_set) {
+        if (declared_uv_sets > 1U) {
+            return geometry_failure(ParseError::InvalidGeometryStruct, structure->payload_offset + 2U,
+                                   "TEXTURED without TEXTURED2 cannot declare multiple texture-coordinate sets.");
+        }
         geometry.uv_set_count = 1U;
-    } else if (has_multiple_uv_sets) {
-        geometry.uv_set_count = declared_uv_sets;
     } else {
+        if (declared_uv_sets != 0U) {
+            return geometry_failure(ParseError::InvalidGeometryStruct, structure->payload_offset + 2U,
+                                   "Geometry declares texture-coordinate sets without a TEXTURED flag.");
+        }
         geometry.uv_set_count = 0U;
     }
-    if (geometry.uv_set_count > limits.max_uv_sets ||
-        (has_multiple_uv_sets && !has_single_uv_set && declared_uv_sets == 0U)) {
+    if (geometry.uv_set_count > limits.max_uv_sets) {
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
-                               "GEOMETRY UV-set count is invalid or exceeds configured limits.");
+                               "GEOMETRY UV-set count exceeds configured limits.");
     }
     if (rw_version(structure->library_id) < 0x34000U && !cursor.skip(12U)) {
         return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
@@ -417,6 +433,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         if (!cursor.read_u32(has_positions) || !cursor.read_u32(has_normals)) {
             return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
                                    "Morph-target flags are truncated.");
+        }
+        if (has_positions > 1U || has_normals > 1U || target.sphere[3] < 0.0F) {
+            return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position - 8U,
+                                   "Morph-target flags must be boolean and the bounding-sphere radius must be non-negative.");
         }
         target.has_positions = has_positions != 0U;
         target.has_normals = has_normals != 0U;
