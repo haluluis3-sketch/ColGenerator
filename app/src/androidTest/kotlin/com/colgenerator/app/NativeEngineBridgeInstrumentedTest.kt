@@ -37,6 +37,21 @@ class NativeEngineBridgeInstrumentedTest {
     }
 
     @Test
+    fun dffPipelineJniEntryPointRejectsMalformedInputWithDiagnostic() {
+        assertTrue(NativeEngineBridge.ensureLoaded().isSuccess)
+
+        val result = NativeEngineBridge.processDff(
+            payload = byteArrayOf(0x00, 0x01, 0x02),
+            modelName = "malformed-dff-fixture",
+            modelId = 7
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().isNotBlank())
+    }
+
+    @Test
     fun nativeGeometryOperationReconstructsMeshAndDetectsProtectedOpening() {
         val result = NativeEngineBridge.analyzeGeometry(
             modelName = "android-doorway-fixture",
