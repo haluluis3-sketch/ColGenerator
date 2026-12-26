@@ -542,12 +542,17 @@ std::optional<CollisionGeometry> make_collision_geometry(
     const WorkingGeometry& working, ValidationStatus validation_status,
     ValidationLevel validation_level) {
     if (!valid_provenance_chain(working) || working.geometry.vertices.empty() ||
-        working.geometry.triangles.empty() || working.operation_history.empty()) {
+        working.geometry.triangles.empty() || working.operation_history.empty() ||
+        working.coordinate_space != CoordinateSpace::ModelLocal ||
+        (working.transform_state != TransformState::Applied &&
+         working.transform_state != TransformState::MirroredApplied)) {
         return std::nullopt;
     }
 
     const auto& final_operation = working.operation_history.back();
     if (final_operation.kind != OperationKind::Validation ||
+        final_operation.validation_status != validation_status ||
+        final_operation.validation_level != validation_level ||
         final_operation.input_fingerprint != working.content_fingerprint ||
         final_operation.output_fingerprint != working.content_fingerprint) {
         return std::nullopt;
