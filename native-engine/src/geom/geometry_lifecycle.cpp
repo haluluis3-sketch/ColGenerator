@@ -473,6 +473,9 @@ SourceGeometry make_source_geometry(CanonicalGeometry geometry, SourceDescriptor
     if (!descriptor.source_content_sha256.empty() && !is_valid_sha256_hex(descriptor.source_content_sha256)) {
         throw std::invalid_argument("Source content SHA-256 must be empty or exactly 64 hexadecimal characters");
     }
+    for (char& ch : descriptor.source_content_sha256) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
     const std::string fingerprint = compute_geometry_fingerprint(geometry);
     Sha256 identity;
     identity.string(fingerprint);
