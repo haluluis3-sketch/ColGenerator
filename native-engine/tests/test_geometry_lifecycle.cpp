@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cctype>
 #include <string>
+#include <stdexcept>
 #include <type_traits>
 
 using namespace colgen;
@@ -49,6 +50,24 @@ void append_final_validation(geometry::WorkingGeometry& working) {
     const auto diagnostics = valid_diagnostics(output);
     assert(geometry::append_operation(working, geometry::OperationKind::Validation,
         "final_geometry_validation", "{\"level\":2,\"status\":\"valid\"}", output, diagnostics));
+}
+
+void test_sha256_known_vectors_and_invalid_source_digest() {
+    assert(geometry::compute_sha256_hex(nullptr, 0) ==
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    const std::uint8_t abc[] = {'a', 'b', 'c'};
+    assert(geometry::compute_sha256_hex(abc, sizeof(abc)) ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(geometry::compute_sha256_hex(nullptr, 1).empty());
+
+    bool rejected = false;
+    try {
+        (void)geometry::make_source_geometry(fixture(),
+            geometry::SourceDescriptor{"bad.dff", "not-a-sha256", 10, 0});
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
 }
 
 void test_source_is_immutable_and_working_is_independent() {
@@ -183,6 +202,7 @@ void test_collision_requires_recorded_validation_and_intact_provenance() {
 }  // namespace
 
 int main() {
+    test_sha256_known_vectors_and_invalid_source_digest();
     test_source_is_immutable_and_working_is_independent();
     test_fingerprint_covers_geometry_and_metadata_arrays();
     test_operation_history_and_processing_state_are_deterministic();
