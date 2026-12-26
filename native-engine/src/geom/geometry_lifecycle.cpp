@@ -1,6 +1,7 @@
 #include "colgen/geometry_lifecycle.hpp"
 
 #include <array>
+#include <cctype>
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -123,36 +124,116 @@ void hash_vec3(Sha256& hash, const Vec3d& value) {
     hash.real(value.x); hash.real(value.y); hash.real(value.z);
 }
 
-std::string revision_id(std::uint64_t revision, const std::string& fingerprint) {
+std::string revision_id(std::uint64_t revision, const std::string& fingerprint, CoordinateSpace coordinate_space, TransformState transform_state) {
     char prefix[24]{};
     std::snprintf(prefix, sizeof(prefix), "rev-%08llx-",
                   static_cast<unsigned long long>(revision));
-    return std::string(prefix) + fingerprint;
+    return std::string(prefix) + fingerprint + "-" + std::to_string(static_cast<unsigned>(coordinate_space)) + "-" + std::to_string(static_cast<unsigned>(transform_state));
 }
 
-bool is_valid_parameters_object(const std::string& json) {
-    if (json.size() < 2 || json.front() != '{' || json.back() != '}') return false;
-    bool in_string = false;
-    bool escaped = false;
-    int depth = 0;
-    for (std::size_t i = 0; i < json.size(); ++i) {
-        const char ch = json[i];
-        if (in_string) {
-            if (escaped) escaped = false;
-            else if (ch == '\\\\') escaped = true;
-            else if (ch == '"') in_string = false;
-            else if (static_cast<unsigned char>(ch) < 0x20u) return false;
-            continue;
-        }
-        if (ch == '"') in_string = true;
-        else if (ch == '{' || ch == '[') ++depth;
-        else if (ch == '}' || ch == ']') {
-            --depth;
-            if (depth < 0) return false;
-            if (depth == 0 && i + 1 != json.size()) return false;
-        }
+class JsonParser {
+public:
+    explicit JsonParser(const std::string& input) : text_(input) {}
+    bool parse_root_object() {
+        skip();
+        if (!object(0)) return false;
+        skip();
+        return pos_ == text_.size();
     }
-    return !in_string && !escaped && depth == 0;
+private:
+    void skip() {
+        while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\n' ||
+               text_[pos_] == '\r' || text_[pos_] == '\t')) ++pos_;
+    }
+    bool take(char c) {
+        skip();
+        if (pos_ >= text_.size() || text_[pos_] != c) return false;
+        ++pos_;
+        return true;
+    }
+    bool string() {
+        if (!take('"')) return false;
+        while (pos_ < text_.size()) {
+            unsigned char c = static_cast<unsigned char>(text_[pos_++]);
+            if (c == '"') return true;
+            if (c < 0x20u) return false;
+            if (c == '\\') {
+                if (pos_ >= text_.size()) return false;
+                char e = text_[pos_++];
+                if (e == 'u') {
+                    for (int i=0;i<4;++i)
+                        if (pos_ >= text_.size() || !std::isxdigit(static_cast<unsigned char>(text_[pos_++]))) return false;
+                } else if (e != '"' && e != '\\' && e != '/' && e != 'b' && e != 'f' &&
+                           e != 'n' && e != 'r' && e != 't') return false;
+            }
+        }
+        return false;
+    }
+    bool number() {
+        if (pos_ < text_.size() && text_[pos_] == '-') ++pos_;
+        if (pos_ >= text_.size()) return false;
+        if (text_[pos_] == '0') ++pos_;
+        else {
+            if (text_[pos_] < '1' || text_[pos_] > '9') return false;
+            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
+        }
+        if (pos_ < text_.size() && text_[pos_] == '.') {
+            ++pos_; std::size_t digits=pos_;
+            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
+            if (digits == pos_) return false;
+        }
+        if (pos_ < text_.size() && (text_[pos_] == 'e' || text_[pos_] == 'E')) {
+            ++pos_;
+            if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) ++pos_;
+            std::size_t digits=pos_;
+            while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
+            if (digits == pos_) return false;
+        }
+        return true;
+    }
+    bool literal(const char* value) {
+        std::size_t n=std::strlen(value);
+        if (text_.compare(pos_,n,value)!=0) return false;
+        pos_+=n; return true;
+    }
+    bool value(unsigned depth) {
+        if (depth > 128) return false;
+        skip();
+        if (pos_ >= text_.size()) return false;
+        char c=text_[pos_];
+        if (c=='"') return string();
+        if (c=='{') return object(depth+1);
+        if (c=='[') return array(depth+1);
+        if (c=='t') return literal("true");
+        if (c=='f') return literal("false");
+        if (c=='n') return literal("null");
+        if (c=='-' || (c>='0' && c<='9')) return number();
+        return false;
+    }
+    bool object(unsigned depth) {
+        if (depth > 128 || !take('{')) return false;
+        skip(); if (take('}')) return true;
+        do {
+            if (!string() || !take(':') || !value(depth+1)) return false;
+            skip(); if (take('}')) return true;
+        } while (take(','));
+        return false;
+    }
+    bool array(unsigned depth) {
+        if (depth > 128 || !take('[')) return false;
+        skip(); if (take(']')) return true;
+        do {
+            if (!value(depth+1)) return false;
+            skip(); if (take(']')) return true;
+        } while (take(','));
+        return false;
+    }
+    const std::string& text_;
+    std::size_t pos_=0;
+};
+
+bool is_valid_parameters_object(const std::string& json) {
+    return JsonParser(json).parse_root_object();
 }
 
 bool valid_provenance_chain(const WorkingGeometry& working) {
