@@ -117,7 +117,7 @@ struct CollisionGeometry {
     const SourceGeometry& source,
     CoordinateSpace coordinate_space = CoordinateSpace::RenderWareGeometryLocal);
 
-// parameters_json must be a deterministic, canonical JSON object supplied by the operation.
+// parameters_json must be a deterministic JSON object supplied by the operation; key ordering and numeric formatting are caller-canonicalized.
 [[nodiscard]] bool append_operation(
     WorkingGeometry& working,
     OperationKind kind,
