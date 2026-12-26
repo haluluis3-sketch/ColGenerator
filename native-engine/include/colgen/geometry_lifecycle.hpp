@@ -48,7 +48,7 @@ class SourceGeometry final {
 public:
     SourceGeometry(const SourceGeometry&) = default;
     SourceGeometry(SourceGeometry&&) = delete;
-    SourceGeometry& operator=(const SourceGeometry&) = default;
+    SourceGeometry& operator=(const SourceGeometry&) = delete;
     SourceGeometry& operator=(SourceGeometry&&) = delete;
 
     [[nodiscard]] const CanonicalGeometry& geometry() const noexcept { return *geometry_; }
