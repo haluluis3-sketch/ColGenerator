@@ -20,6 +20,9 @@ struct ColModel {
     std::string model_name;
     std::uint16_t model_id=0;
     ColTargetFormat format=ColTargetFormat::Col3;
+    // Legacy FileHeader bit preserved as metadata; SA's loader forces the
+    // corresponding runtime collision-data flag to false.
+    bool uses_disks=false;
     Vec3f bounds_min{}, bounds_max{}, bounds_center{};
     float bounds_radius=0.0f;
     std::vector<ColSphere> spheres;
