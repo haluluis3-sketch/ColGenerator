@@ -27,8 +27,10 @@ class NativeEngineBridgeInstrumentedTest {
 
     @Test
     fun unifiedVerificationContractProducesAndroidLaneReport() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val hostReport = context.assets.open("host-verification.json").bufferedReader().use {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val testAssets = instrumentation.context.assets
+        val hostReport = testAssets.open("host-verification.json").bufferedReader().use {
             JSONObject(it.readText())
         }
         val hostFixture = JSONObject(hostReport.getJSONObject("fixture").toString())
@@ -73,7 +75,7 @@ class NativeEngineBridgeInstrumentedTest {
         var dffParityStatus = "BLOCKED"
         var dffParityMessage = "Real DFF fixture was not attached to the Android instrumentation assets."
         try {
-            val fixtureBytes = context.assets.open("barrio3b_lae.dff").use { it.readBytes() }
+            val fixtureBytes = testAssets.open("barrio3b_lae.dff").use { it.readBytes() }
             val fixtureSha = sha256Hex(fixtureBytes)
             if (fixtureSha != hostFixture.getString("sha256") ||
                 fixtureBytes.size.toLong() != hostFixture.getLong("byte_size")
