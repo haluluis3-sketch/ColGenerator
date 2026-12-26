@@ -64,8 +64,8 @@ int main() {
     std::vector<std::uint8_t> extension_payload;
     append(extension_payload, dictionary);
     append(extension_payload, opaque_unknown);
-    const auto nested = chunk(16U, chunk(3U, extension_payload));
-    const auto nested_parsed = colgen::dff::parse_dff_chunks(nested);
+    const auto nested_texture_sections = chunk(16U, chunk(3U, extension_payload));
+    const auto nested_parsed = colgen::dff::parse_dff_chunks(nested_texture_sections);
     ok &= expect(nested_parsed.ok(), "nested TextureDictionary and TextureNative sections parse");
     if (nested_parsed.ok()) {
         const auto& extension_node = nested_parsed.roots[0].children[0];
