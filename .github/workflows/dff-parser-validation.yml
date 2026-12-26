@@ -19,13 +19,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref || github.ref_name }}
+          ref: feature/dff-rwparser-foundation
 
       - name: Configure native engine tests
         run: cmake -S native-engine -B build/dff-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
 
       - name: Build DFF parser test targets
-        run: cmake --build build/dff-tests --parallel 2 --target colgen_dff_chunk_parser_tests colgen_dff_geometry_decoder_tests
+        run: cmake --build build/dff-tests --parallel 2 --target colgen_dff_chunk_parser_tests colgen_dff_geometry_decoder_tests colgen_dff_document_model_tests
 
       - name: Run DFF parser tests
         run: ctest --test-dir build/dff-tests --output-on-failure -R 'ColgenDff'
