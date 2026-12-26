@@ -287,6 +287,8 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
                 projected.source_reserved != source.reserved ||
                 projected.textured_marker != source.textured_marker ||
                 projected.texture_name != source.texture_name ||
+                projected.texture_mask_name != source.texture_mask_name ||
+                projected.texture_filter_addressing != source.texture_filter_addressing ||
                 projected.color_rgba != source.color_rgba ||
                 projected.textured != source.textured ||
                 projected.ambient != source.ambient ||
@@ -674,6 +676,8 @@ DffGeometryIntakeResult intake_dff_geometry(
             material.source_reserved = source.reserved;
             material.textured_marker = source.textured_marker;
             material.texture_name = source.texture_name;
+            material.texture_mask_name = source.texture_mask_name;
+            material.texture_filter_addressing = source.texture_filter_addressing;
             material.color_rgba = source.color_rgba;
             material.textured = source.textured;
             material.ambient = source.ambient;
