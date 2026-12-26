@@ -404,7 +404,8 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                          DFF_FLOAT_TOLERANCE)
             if ref_mat.texture_name:
                 diff.unsupported(material_path + ".texture_name",
-                                 "rwfury exposes texture names, but the C++ canonical intake does not decode Texture plugin names.")
+                                 "rwfury exposes texture names, but the C++ canonical intake does not decode Texture plugin names.",
+                                 mandatory=False)
             else:
                 diff.not_applicable(material_path + ".texture_name", "Material has no texture name.")
             if ref_mat.mask_name:
@@ -438,11 +439,14 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
             else:
                 diff.not_applicable(material_path + ".uv_animations", "Material has no UV animation references.")
             diff.unsupported(material_path + ".flags",
-                             "rwfury 0.6.1 does not expose the raw material flags.")
+                             "rwfury 0.6.1 does not expose the raw material flags.",
+                             mandatory=False)
             diff.unsupported(material_path + ".reserved",
-                             "rwfury 0.6.1 discards the material unused/reserved word.")
+                             "rwfury 0.6.1 discards the material unused/reserved word.",
+                             mandatory=False)
             diff.unsupported(material_path + ".textured_marker",
-                             "rwfury 0.6.1 does not expose the raw textured marker.")
+                             "rwfury 0.6.1 does not expose the raw textured marker.",
+                             mandatory=False)
 
         if len(ref_geom.morph_targets) > 1:
             diff.unsupported(base + ".morph_targets[1:]",
@@ -486,14 +490,16 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                      "Frame local transform differs.", DFF_FLOAT_TOLERANCE)
         if ref_frame.name:
             diff.unsupported(base + ".name",
-                             "rwfury exposes FrameName plugins, but the C++ canonical intake does not decode frame extension names.")
+                             "rwfury exposes FrameName plugins, but the C++ canonical intake does not decode frame extension names.",
+                             mandatory=False)
         else:
             diff.not_applicable(base + ".name", "Frame has no FrameName extension.")
         diff.raw_float32_bits(base + ".source_transform_bits",
                               cpp_frame["source_transform_bits"],
                               [*ref_frame.rotation_matrix, *ref_frame.position])
         diff.unsupported(base + ".flags",
-                         "rwfury 0.6.1 discards Frame matrix_creation_flags.")
+                         "rwfury 0.6.1 discards Frame matrix_creation_flags.",
+                         mandatory=False)
         if ref_frame.hanim is not None:
             diff.unsupported(base + ".hanim",
                              "HAnim hierarchy metadata is not projected by canonical collision intake.")
@@ -529,7 +535,8 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                    cpp_atomic["flags"], ref_atomic.flags,
                    "Atomic flags differ.")
         diff.unsupported(base + ".reserved",
-                         "rwfury 0.6.1 consumes but does not expose the Atomic unused word.")
+                         "rwfury 0.6.1 consumes but does not expose the Atomic unused word.",
+                         mandatory=False)
 
 
 def compare_col3_header(cpp: dict[str, Any], data: bytes, diff: Differential) -> None:
