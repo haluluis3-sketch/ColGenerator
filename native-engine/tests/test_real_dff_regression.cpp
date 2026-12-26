@@ -97,7 +97,7 @@ int main() {
     if (fixture_path == nullptr || fixture_path[0] == '\0') {
         std::cerr << "BLOCKED: set COLGEN_REAL_DFF_FIXTURE to the licensed barrio3b_lae.dff file.\n";
         emit_report("BLOCKED", "Real DFF binary is not present in this CI/runtime; the manifest alone is not executable fixture evidence.",
-                    "", 0U, 0U, 0U, 0U, 0U, 0U, 0U, "", 0U);
+                    kExpectedSha256, kExpectedBytes, 0U, 0U, 0U, 0U, 0U, "", 0U);
         return 77;
     }
 
