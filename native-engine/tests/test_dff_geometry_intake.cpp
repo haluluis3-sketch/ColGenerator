@@ -14,18 +14,20 @@ void u32(Bytes& o, std::uint32_t v) { for (unsigned i=0;i<4U;++i) o.push_back(st
 void f32(Bytes& o, float v) { u32(o, std::bit_cast<std::uint32_t>(v)); }
 Bytes chunk(std::uint32_t type, const Bytes& p) { Bytes o; u32(o,type); u32(o,static_cast<std::uint32_t>(p.size())); u32(o,0x1803ffffU); o.insert(o.end(),p.begin(),p.end()); return o; }
 void append(Bytes& o,const Bytes& v) { o.insert(o.end(),v.begin(),v.end()); }
-Bytes make_fixture() {
+Bytes make_fixture(bool include_normals = true) {
     Bytes fs; u32(fs,1U);
     for(float v:{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F}) f32(fs,v);
     u32(fs,0xffffffffU); u32(fs,0x55U);
-    Bytes gs; u16(gs,0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
+    Bytes gs; u16(gs,include_normals ? 0x1cU : 0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
     for(std::uint8_t v:{255U,128U,64U,255U, 10U,20U,30U,255U, 1U,2U,3U,255U}) gs.push_back(v);
     for(float v:{0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
-    u16(gs,1U); u16(gs,0U); u16(gs,0U); u16(gs,2U);
+    u16(gs,2U); u16(gs,0U); u16(gs,0U); u16(gs,2U);
     for(float v:{0.F,0.F,0.F,1.F}) f32(gs,v);
-    u32(gs,1U); u32(gs,1U);
+    u32(gs,1U); u32(gs,include_normals ? 1U : 0U);
     for(float v:{0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,0.F}) f32(gs,v);
-    for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
+    if(include_normals) {
+        for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
+    }
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
     u32(ms,0U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
     Bytes mls; u32(mls,1U); u32(mls,0xffffffffU);
@@ -105,11 +107,15 @@ int main() {
             "Material definition identities and original MaterialList slots are both retained");
         ok &= expect(g.source_struct_triangles.size() == 2U &&
             g.source_bin_mesh_triangles.size() == 2U &&
+            g.source_struct_triangles[0].vertex0 == 0U &&
+            g.source_struct_triangles[0].vertex1 == 2U &&
+            g.source_struct_triangles[0].vertex2 == 1U &&
             g.source_struct_triangles[1].geometry_index == 1U &&
             g.source_bin_mesh_triangles[0].vertex0 == 0U &&
             g.source_bin_mesh_triangles[0].vertex1 == 1U &&
-            g.source_bin_mesh_triangles[0].vertex2 == 2U,
-            "Both raw STRUCT and BinMesh triangle streams retain Geometry-local indices");
+            g.source_bin_mesh_triangles[0].vertex2 == 2U &&
+            g.triangles[0].i0 == 0U && g.triangles[0].i1 == 1U && g.triangles[0].i2 == 2U,
+            "Both raw topologies are preserved while BinMesh is selected for collision projection");
         ok &= expect(g.bin_mesh_splits.size() == 2U && g.bin_mesh_indices.size() == 6U &&
             g.bin_mesh_splits[0].first_index == 0U && g.bin_mesh_splits[0].index_count == 3U &&
             g.bin_mesh_indices[0] == 0U && g.bin_mesh_indices[1] == 1U &&
@@ -166,6 +172,18 @@ int main() {
             normals_match = normals_match && value==decoded1.morph_targets[0].normals_xyz[i];
         }
         ok &= expect(normals_match,"Every morph-target normal component exactly matches decoder output");
+    }
+    const auto no_normal_bytes=make_fixture(false);
+    const auto no_normals=colgen::dff::intake_dff_geometry(no_normal_bytes,"no_normals.dff");
+    ok &= expect(no_normals.ok && no_normals.source!=nullptr,
+        "Geometry without morph-target normals remains a valid source intake");
+    if(no_normals.ok && no_normals.source) {
+        const auto& ng=no_normals.source->geometry();
+        bool zero_normals=ng.normals.size()==ng.vertices.size();
+        for(const auto& normal:ng.normals)
+            zero_normals = zero_normals && normal.x==0.0 && normal.y==0.0 && normal.z==0.0;
+        ok &= expect(!ng.geometries.empty() && !ng.geometries[0].has_normals && zero_normals,
+            "Absent normals are represented by explicit per-Geometry absence metadata and aligned zero placeholders");
     }
     const Bytes invalid{0U,1U,2U};
     const auto rejected=colgen::dff::intake_dff_geometry(invalid,"bad.dff");
