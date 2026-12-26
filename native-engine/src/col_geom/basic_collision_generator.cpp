@@ -341,8 +341,12 @@ void append_mesh_faces(const CanonicalGeometry& g, const ComponentBucket& compon
         }
         const std::uint32_t renderware_material = ti < g.triangle_material_indices.size()
             ? g.triangle_material_indices[ti] : 0U;
+        const MaterialRef* material_ref = renderware_material < g.materials.size()
+            ? &g.materials[renderware_material] : nullptr;
         const auto physical_surface = resolve_gta_physical_surface(
-            renderware_material, config.surface_classification);
+            renderware_material, config.surface_classification,
+            material_ref != nullptr ? material_ref->texture_name : std::string_view{},
+            material_ref != nullptr ? material_ref->texture_mask_name : std::string_view{});
         const auto mat8 = static_cast<std::uint8_t>(physical_surface);
         model.faces.push_back({
             static_cast<std::uint16_t>(remap[tri.i0]),
@@ -485,8 +489,12 @@ BasicCollisionResult generate_basic_collision(
         for (const std::uint32_t triangle_index : component.triangles) {
             const std::uint32_t rw_material = triangle_index < geometry.triangle_material_indices.size()
                 ? geometry.triangle_material_indices[triangle_index] : 0U;
-            const GtaPhysicalSurfaceId face_surface =
-                resolve_gta_physical_surface(rw_material, config.surface_classification);
+            const MaterialRef* material_ref = rw_material < geometry.materials.size()
+                ? &geometry.materials[rw_material] : nullptr;
+            const GtaPhysicalSurfaceId face_surface = resolve_gta_physical_surface(
+                rw_material, config.surface_classification,
+                material_ref != nullptr ? material_ref->texture_name : std::string_view{},
+                material_ref != nullptr ? material_ref->texture_mask_name : std::string_view{});
             if (!has_component_surface) {
                 component_surface = face_surface;
                 has_component_surface = true;
