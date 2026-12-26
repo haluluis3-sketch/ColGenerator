@@ -12,6 +12,29 @@
 
 namespace colgen::test_verification {
 
+inline void write_json_string(std::ostream& out, const std::string& value) {
+    constexpr char hex[] = "0123456789abcdef";
+    out << '"';
+    for (unsigned char ch : value) {
+        switch (ch) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (ch < 0x20) {
+                    out << "\\u00" << hex[(ch >> 4) & 0x0f] << hex[ch & 0x0f];
+                } else {
+                    out << static_cast<char>(ch);
+                }
+        }
+    }
+    out << '"';
+}
+
 inline void write_vec3(std::ostream& out, const Vec3d& value) {
     out << '[' << value.x << ',' << value.y << ',' << value.z << ']';
 }
@@ -120,8 +143,9 @@ inline bool write_dff_canonical(const std::string& path,
                 << ",\"reserved\":" << material.source_reserved
                 << ",\"textured_marker\":" << material.textured_marker
                 << ",\"textured\":" << (material.textured ? "true" : "false")
-                << ",\"texture_name\":" << std::quoted(material.texture_name)
-                << ",\"color_rgba\":[";
+                << ",\"texture_name\":";
+            write_json_string(out, material.texture_name);
+            out << ",\"color_rgba\":[";
             for (std::size_t c = 0; c < material.color_rgba.size(); ++c) {
                 if (c) out << ',';
                 out << static_cast<unsigned int>(material.color_rgba[c]);
@@ -149,8 +173,9 @@ inline bool write_dff_canonical(const std::string& path,
         out << "{\"id\":" << frame.frame_id
             << ",\"parent\":" << frame.parent_frame_id
             << ",\"flags\":" << frame.source_flags
-            << ",\"name\":" << std::quoted(frame.name)
-            << ",\"finite\":" << (frame.source_transform_finite ? "true" : "false")
+            << ",\"name\":";
+        write_json_string(out, frame.name);
+        out << ",\"finite\":" << (frame.source_transform_finite ? "true" : "false")
             << ",\"source_transform_bits\":[";
         for (std::size_t j = 0; j < frame.source_transform_bits.size(); ++j) {
             if (j) out << ',';
