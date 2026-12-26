@@ -56,9 +56,21 @@ struct Material {
     float diffuse = 0.0F;
 };
 
+struct MaterialBinding {
+    std::uint32_t material_slot = 0;
+    std::uint32_t material_definition = 0;
+};
+
 struct GeometryDocument {
     GeometryData data;
+    // materials is indexed by RenderWare MaterialList slot for compatibility.
+    // Reused slots carry the same value as their canonical definition.
     std::vector<Material> materials;
+    std::vector<Material> material_definitions;
+    std::vector<std::uint32_t> material_definition_for_slot;
+    std::vector<MaterialBinding> struct_triangle_material_bindings;
+    std::vector<MaterialBinding> bin_mesh_split_material_bindings;
+    std::vector<MaterialBinding> bin_mesh_triangle_material_bindings;
     ParseError geometry_error = ParseError::None;
     std::string geometry_message;
 };
