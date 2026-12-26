@@ -77,7 +77,8 @@ This note records external implementation references relevant to ColGenerator's 
 - The intake now also checks CLUMP provenance and every Geometry chunk offset against the original chunk tree.
 - Regression tests cover synthetic multi-Geometry/multi-Atomic data, material-slot aliases, different STRUCT/BinMesh topology, missing normals, and raw Frame bits.
 - Android device smoke evidence exists for one user-tested DFF and COL3 export. The report does not include the input SHA-256 or APK commit identity, so it is not yet a reproducible corpus fixture.
-- Comprehensive P3 parent-chain/rotation/scale/mirror parity and P4 independent-parser comparison on hash-pinned real GTA SA DFF/COL fixtures remain open gates.
+- A synthetic P3 regression now exercises a two-level Frame hierarchy with parent rotation and child translation, checking the resulting COL3 bounds. Non-uniform-scale and mirrored-winding fixtures, plus broader real-file transform parity, remain open.
+- P4 independent-parser comparison on hash-pinned real GTA SA DFF/COL fixtures remains open.
 
 ## Important semantic boundary
 
