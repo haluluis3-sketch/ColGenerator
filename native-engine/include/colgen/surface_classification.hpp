@@ -115,7 +115,7 @@ inline std::optional<GtaPhysicalSurfaceId> infer_gta_physical_surface_from_textu
         return GtaPhysicalSurfaceId::WoodCrates;
     if (has("wood_thin") || has("thin_wood") || has("wood_plank") || has("plank"))
         return GtaPhysicalSurfaceId::WoodThin;
-    if (has("glass") || has("window")) return GtaPhysicalSurfaceId::Glass;
+    if (has("glass")) return GtaPhysicalSurfaceId::Glass;
     if (has("wood") || has("timber") || has("bark") || has("trunk"))
         return GtaPhysicalSurfaceId::WoodSolid;
     if (has("metal") || has("steel") || has("iron")) {
