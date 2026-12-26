@@ -316,6 +316,11 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_TOPOLOGY", base + ".struct_triangles",
                    cpp_struct, ref_struct, "STRUCT triangle order, winding, or material slot differs.")
 
+        if ref_geom.flags & 0x01000000:
+            diff.unsupported(base + ".native_geometry",
+                             "Native platform geometry is not decoded by the canonical collision intake.")
+        else:
+            diff.not_applicable(base + ".native_geometry", "Geometry is non-native RenderWare STRUCT data.")
         if aliases_unsupported:
             diff.unsupported(
                 base + ".bin_mesh",
@@ -400,9 +405,36 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
             diff.exact("DIFF_DFF_MATERIAL", material_path + ".texture_name",
                        cpp_mat["texture_name"], ref_mat.texture_name,
                        "Material texture name differs.")
-            diff.unsupported(material_path + ".mask_name",
-                             "rwfury exposes mask names, but canonical collision intake does not retain them.",
-                             mandatory=False)
+            if ref_mat.mask_name:
+                diff.unsupported(material_path + ".mask_name",
+                                 "rwfury exposes mask names, but canonical collision intake does not retain them.",
+                                 mandatory=False)
+            else:
+                diff.not_applicable(material_path + ".mask_name", "Material has no mask texture name.")
+            if ref_mat.mat_fx_type or ref_mat.mat_fx_data is not None:
+                diff.unsupported(material_path + ".mat_fx",
+                                 "Material effects data is not retained by canonical collision intake.",
+                                 mandatory=False)
+            else:
+                diff.not_applicable(material_path + ".mat_fx", "Material effects plugin is absent.")
+            if ref_mat.specular_level != 0.0 or ref_mat.specular_texture:
+                diff.unsupported(material_path + ".specular",
+                                 "Specular extension fields are not retained by canonical collision intake.",
+                                 mandatory=False)
+            else:
+                diff.not_applicable(material_path + ".specular", "Specular extension is absent.")
+            if ref_mat.reflection is not None:
+                diff.unsupported(material_path + ".reflection",
+                                 "Reflection material extension is not retained by canonical collision intake.",
+                                 mandatory=False)
+            else:
+                diff.not_applicable(material_path + ".reflection", "Reflection extension is absent.")
+            if ref_mat.uv_animations:
+                diff.unsupported(material_path + ".uv_animations",
+                                 "Material UV animation references are not retained by canonical collision intake.",
+                                 mandatory=False)
+            else:
+                diff.not_applicable(material_path + ".uv_animations", "Material has no UV animation references.")
             diff.unsupported(material_path + ".flags",
                              "rwfury 0.6.1 does not expose the raw material flags.")
             diff.unsupported(material_path + ".reserved",
@@ -413,15 +445,23 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         if len(ref_geom.morph_targets) > 1:
             diff.unsupported(base + ".morph_targets[1:]",
                              "Canonical projection currently stores only the first morph target arrays.")
+        else:
+            diff.not_applicable(base + ".morph_targets[1:]", "No additional morph targets are present.")
         if ref_geom.skin is not None:
             diff.unsupported(base + ".skin",
                              "Skin weights and inverse bone matrices are not projected to canonical collision data.")
+        else:
+            diff.not_applicable(base + ".skin", "Skin plugin is absent.")
         if ref_geom.night_colors is not None:
             diff.unsupported(base + ".night_colors",
                              "NightColors plugin is not projected to canonical collision data.", mandatory=False)
+        else:
+            diff.not_applicable(base + ".night_colors", "NightColors plugin is absent.")
         if ref_geom.effects_2dfx is not None:
             diff.unsupported(base + ".effects_2dfx",
                              "2DFX plugin is not projected to canonical collision data.", mandatory=False)
+        else:
+            diff.not_applicable(base + ".effects_2dfx", "2DFX plugin is absent.")
 
     cpp_frames = cpp.get("frames", [])
     for index, (cpp_frame, ref_frame) in enumerate(zip(cpp_frames, reference.frames)):
@@ -449,6 +489,11 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                               [*ref_frame.rotation_matrix, *ref_frame.position])
         diff.unsupported(base + ".flags",
                          "rwfury 0.6.1 discards Frame matrix_creation_flags.")
+        if ref_frame.hanim is not None:
+            diff.unsupported(base + ".hanim",
+                             "HAnim hierarchy metadata is not projected by canonical collision intake.")
+        else:
+            diff.not_applicable(base + ".hanim", "HAnim hierarchy plugin is absent.")
 
     if reference.lights:
         diff.unsupported("$.lights", "rwfury exposes lights, but canonical collision intake does not project them.", mandatory=False)
