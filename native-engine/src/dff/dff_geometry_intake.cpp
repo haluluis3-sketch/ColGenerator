@@ -246,7 +246,11 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
         if (selected.empty() || selected_bindings.size() != selected.size() ||
             !range_fits(selected_triangle_cursor, selected.size(), canonical.triangles.size()) ||
             !range_fits(selected_triangle_cursor, selected.size(), canonical.triangle_material_indices.size()) ||
-            !range_fits(selected_triangle_cursor, selected.size(), canonical.triangle_material_slots.size())) return false;
+            !range_fits(selected_triangle_cursor, selected.size(), canonical.triangle_material_slots.size()) ||
+            !range_fits(selected_triangle_cursor, selected.size(),
+                        canonical.triangle_material_local_definitions.size()) ||
+            !range_fits(selected_triangle_cursor, selected.size(),
+                        canonical.triangle_component_ids.size())) return false;
         for (std::size_t i = 0; i < selected.size(); ++i) {
             const MeshTriangle& triangle = selected[i];
             const MaterialBinding& binding = selected_bindings[i];
@@ -257,7 +261,10 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
                 projected.i2 != vertex_cursor + triangle.indices[2] ||
                 canonical.triangle_material_slots[selected_triangle_cursor + i] != triangle.material_index ||
                 canonical.triangle_material_indices[selected_triangle_cursor + i] !=
-                    material_cursor + binding.material_definition) return false;
+                    material_cursor + binding.material_definition ||
+                canonical.triangle_material_local_definitions[selected_triangle_cursor + i] !=
+                    binding.material_definition ||
+                canonical.triangle_component_ids[selected_triangle_cursor + i] != geometry_index) return false;
         }
 
         if (decoded.bin_mesh_split_material_bindings.size() != data.bin_mesh_splits.size()) return false;
@@ -442,6 +449,10 @@ DffGeometryIntakeResult intake_dff_geometry(
             data.bin_mesh_triangles.size() > kMaxSourceTriangles ||
             canonical.source_struct_triangles.size() > kMaxSourceTriangles - data.struct_triangles.size() ||
             canonical.source_bin_mesh_triangles.size() > kMaxSourceTriangles - data.bin_mesh_triangles.size() ||
+            data.bin_mesh_splits.size() > std::numeric_limits<std::uint32_t>::max() ||
+            canonical.bin_mesh_splits.size() > std::numeric_limits<std::uint32_t>::max() -
+                                                   data.bin_mesh_splits.size() ||
+            canonical.bin_mesh_indices.size() > std::numeric_limits<std::uint32_t>::max() ||
             canonical.source_struct_triangles.size() > std::numeric_limits<std::uint32_t>::max() -
                                                           data.struct_triangles.size() ||
             canonical.source_bin_mesh_triangles.size() > std::numeric_limits<std::uint32_t>::max() -
@@ -608,6 +619,7 @@ DffGeometryIntakeResult intake_dff_geometry(
             });
             canonical.triangle_material_indices.push_back(material_base + binding.material_definition);
             canonical.triangle_material_slots.push_back(binding.material_slot);
+            canonical.triangle_material_local_definitions.push_back(binding.material_definition);
             canonical.triangle_component_ids.push_back(static_cast<std::uint32_t>(geometry_index));
         }
     }
