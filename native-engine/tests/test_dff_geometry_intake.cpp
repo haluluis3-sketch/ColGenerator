@@ -52,7 +52,7 @@ int main() {
         ok &= expect(g.geometries[0].vertex_count==3U && g.geometries[0].triangle_count==1U,"Geometry source ranges are retained");
         ok &= expect(g.atomics.size()==1U && g.atomics[0].atomic_index==0U && g.atomics[0].geometry_index==0U && g.atomics[0].frame_id==0,"Atomic-to-Geometry and Frame identity are retained");
         ok &= expect(g.vertices.size()==3U && g.vertices[1].x==1.0 && g.vertices[2].y==1.0,"Source positions exactly match decoded float values");
-        ok &= expect(g.triangles.size()==1U && g.triangles[0].a==0U && g.triangles[0].b==1U && g.triangles[0].c==2U,"BinMesh triangle indices exactly match decoded indices");
+        ok &= expect(g.triangles.size()==1U && g.triangles[0].i0==0U && g.triangles[0].i1==1U && g.triangles[0].i2==2U,"BinMesh triangle indices exactly match decoded indices");
         ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 && g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0,"Frame local transform is retained without applying it to source vertices");
     }
     const Bytes invalid{0U,1U,2U};
