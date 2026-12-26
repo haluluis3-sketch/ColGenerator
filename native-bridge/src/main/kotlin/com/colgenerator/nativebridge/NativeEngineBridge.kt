@@ -15,6 +15,38 @@ data class NativePayloadSummary(
     val lastByteUnsigned: Int?
 )
 
+data class GeometryBounds3d(
+    val minX: Double,
+    val minY: Double,
+    val minZ: Double,
+    val maxX: Double,
+    val maxY: Double,
+    val maxZ: Double
+)
+
+data class GeometryAnalysisSummary(
+    val inputVertexCount: Int,
+    val inputTriangleCount: Int,
+    val cleanVertexCount: Int,
+    val validTriangleCount: Int,
+    val invalidIndexTriangleCount: Int,
+    val degenerateTriangleCount: Int,
+    val zeroAreaTriangleCount: Int,
+    val duplicateVertexCount: Int,
+    val boundaryEdgeCount: Int,
+    val nonManifoldEdgeCount: Int,
+    val connectedComponentCount: Int,
+    val protectedOpeningCount: Int,
+    val validationStatusCode: Int,
+    val validationLevelCode: Int,
+    val structuralAnalysisOk: Boolean,
+    val structuralStatusCode: Int,
+    val bounds: GeometryBounds3d?,
+    val minOpeningClearance: Double?,
+    val maxOpeningClearance: Double?,
+    val diagnosticErrorCount: Int
+)
+
 object NativeEngineBridge {
 
     private const val UNLOADED = "UNLOADED"
@@ -64,15 +96,115 @@ object NativeEngineBridge {
         }
     }
 
-    fun probeCanonicalContract(modelName: String): Boolean {
-        if (modelName.isBlank() || ensureLoaded().isFailure) return false
+    /**
+     * Reconstructs an indexed triangle mesh and runs structural negative-space analysis.
+     *
+     * Input arrays are flat: XYZ triples for vertices and index triples for triangles.
+     * The native result uses a fixed, versioned 27-double schema validated below.
+     */
+    fun analyzeGeometry(
+        modelName: String,
+        verticesXyz: DoubleArray,
+        triangleIndices: IntArray
+    ): Result<GeometryAnalysisSummary> {
+        if (modelName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Geometry model name must not be blank."))
+        }
+        if (verticesXyz.size % 3 != 0 || triangleIndices.size % 3 != 0) {
+            return Result.failure(
+                IllegalArgumentException("Vertices and triangle indices must contain complete triples.")
+            )
+        }
+        if (verticesXyz.size > MAX_VERTEX_VALUES || triangleIndices.size > MAX_TRIANGLE_INDICES) {
+            return Result.failure(IllegalArgumentException("Geometry input exceeds the JNI safety limits."))
+        }
+        if (triangleIndices.any { it < 0 }) {
+            return Result.failure(IllegalArgumentException("Triangle indices must be non-negative."))
+        }
+
+        val loadResult = ensureLoaded()
+        if (loadResult.isFailure) {
+            return Result.failure(
+                loadResult.exceptionOrNull()
+                    ?: IllegalStateException("Native library could not be loaded.")
+            )
+        }
 
         return try {
-            nativeProbeCanonicalContract(modelName)
-        } catch (_: LinkageError) {
-            false
-        } catch (_: RuntimeException) {
-            false
+            val values = nativeAnalyzeGeometry(modelName, verticesXyz, triangleIndices)
+                ?: return Result.failure(IllegalStateException("Native geometry analysis returned null."))
+            if (values.size != GEOMETRY_RESULT_SIZE || values[0] != GEOMETRY_RESULT_SCHEMA.toDouble()) {
+                return Result.failure(IllegalStateException("Native geometry result schema is invalid."))
+            }
+
+            val counts = (1..12).map { index -> checkedCount(values[index], "geometry result[$index]") }
+            val validationStatus = checkedEnum(values[13], 0..4, "validation status")
+            val validationLevel = checkedEnum(values[14], 1..5, "validation level")
+            val structuralOk = checkedFlag(values[15], "structural analysis flag")
+            val structuralStatus = checkedEnum(values[16], 0..4, "structural status")
+            val boundsFlag = checkedFlag(values[17], "bounds flag")
+            val bounds = if (boundsFlag) {
+                val coordinates = values.slice(18..23)
+                if (coordinates.any { !it.isFinite() }) {
+                    throw IllegalStateException("Native geometry bounds contain non-finite coordinates.")
+                }
+                if (coordinates[0] > coordinates[3] ||
+                    coordinates[1] > coordinates[4] ||
+                    coordinates[2] > coordinates[5]
+                ) {
+                    throw IllegalStateException("Native geometry bounds are inverted.")
+                }
+                GeometryBounds3d(
+                    minX = coordinates[0], minY = coordinates[1], minZ = coordinates[2],
+                    maxX = coordinates[3], maxY = coordinates[4], maxZ = coordinates[5]
+                )
+            } else {
+                null
+            }
+            val minClearance = checkedOptionalMetric(values[24], "minimum opening clearance")
+            val maxClearance = checkedOptionalMetric(values[25], "maximum opening clearance")
+            if ((minClearance == null) != (maxClearance == null) ||
+                (minClearance != null && maxClearance != null && minClearance > maxClearance)
+            ) {
+                throw IllegalStateException("Native opening clearance range is inconsistent.")
+            }
+            val errorCount = checkedCount(values[26], "diagnostic error count")
+
+            if (counts[0] != verticesXyz.size / 3 ||
+                counts[1] != triangleIndices.size / 3 ||
+                counts[11] > counts[1]
+            ) {
+                throw IllegalStateException("Native geometry result does not match the submitted mesh.")
+            }
+
+            Result.success(
+                GeometryAnalysisSummary(
+                    inputVertexCount = counts[0],
+                    inputTriangleCount = counts[1],
+                    cleanVertexCount = counts[2],
+                    validTriangleCount = counts[3],
+                    invalidIndexTriangleCount = counts[4],
+                    degenerateTriangleCount = counts[5],
+                    zeroAreaTriangleCount = counts[6],
+                    duplicateVertexCount = counts[7],
+                    boundaryEdgeCount = counts[8],
+                    nonManifoldEdgeCount = counts[9],
+                    connectedComponentCount = counts[10],
+                    protectedOpeningCount = counts[11],
+                    validationStatusCode = validationStatus,
+                    validationLevelCode = validationLevel,
+                    structuralAnalysisOk = structuralOk,
+                    structuralStatusCode = structuralStatus,
+                    bounds = bounds,
+                    minOpeningClearance = minClearance,
+                    maxOpeningClearance = maxClearance,
+                    diagnosticErrorCount = errorCount
+                )
+            )
+        } catch (error: LinkageError) {
+            Result.failure(IllegalStateException("JNI geometry analysis is unavailable.", error))
+        } catch (error: RuntimeException) {
+            Result.failure(error)
         }
     }
 
@@ -135,6 +267,30 @@ object NativeEngineBridge {
         )
     }
 
+    private fun checkedCount(value: Double, label: String): Int {
+        if (!value.isFinite() || value < 0.0 || value > Int.MAX_VALUE.toDouble() || value % 1.0 != 0.0) {
+            throw IllegalStateException("Native $label is outside the integer contract.")
+        }
+        return value.toInt()
+    }
+
+    private fun checkedEnum(value: Double, allowed: IntRange, label: String): Int {
+        val code = checkedCount(value, label)
+        if (code !in allowed) throw IllegalStateException("Native $label code is unsupported.")
+        return code
+    }
+
+    private fun checkedFlag(value: Double, label: String): Boolean {
+        if (value != 0.0 && value != 1.0) throw IllegalStateException("Native $label is not boolean.")
+        return value == 1.0
+    }
+
+    private fun checkedOptionalMetric(value: Double, label: String): Double? {
+        if (value == -1.0) return null
+        if (!value.isFinite() || value < 0.0) throw IllegalStateException("Native $label is invalid.")
+        return value
+    }
+
     private fun checksumFnv1a32(bytes: ByteArray): Long {
         var checksum = FNV1A_32_OFFSET_BASIS
         for (byte in bytes) {
@@ -144,9 +300,18 @@ object NativeEngineBridge {
     }
 
     private external fun nativeGetContractVersion(): String
-    private external fun nativeProbeCanonicalContract(modelName: String): Boolean
+    private external fun nativeAnalyzeGeometry(
+        modelName: String,
+        verticesXyz: DoubleArray,
+        triangleIndices: IntArray
+    ): DoubleArray?
+
     private external fun nativeInspectPayload(payload: ByteArray): LongArray?
 
+    private const val GEOMETRY_RESULT_SCHEMA = 1
+    private const val GEOMETRY_RESULT_SIZE = 27
+    private const val MAX_VERTEX_VALUES = 3_000_000
+    private const val MAX_TRIANGLE_INDICES = 6_000_000
     private const val NATIVE_PAYLOAD_RESULT_SIZE = 4
     private const val EMPTY_BOUNDARY_BYTE = -1L
     private const val FNV1A_32_OFFSET_BASIS = 2_166_136_261L
