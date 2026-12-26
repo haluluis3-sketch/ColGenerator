@@ -14,6 +14,7 @@ REQUIRED_STAGES = (
     "independent_dff",
     "independent_col3",
     "android_runtime",
+    "android_dff_parity",
 )
 
 
