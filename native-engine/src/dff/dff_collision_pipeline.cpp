@@ -339,6 +339,7 @@ DffCollisionPipelineResult generate_col_from_dff(
     result.generated_faces = generated.generated_faces;
     result.validation_level = static_cast<std::uint32_t>(generated.diagnostics.level);
     result.validation_status = static_cast<std::uint32_t>(generated.diagnostics.status);
+    result.object_category = surface_classification.object_category;
     result.col_bytes = generated.serialized.bytes;
     return result;
 }
