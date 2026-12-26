@@ -62,6 +62,21 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertTrue(compare.material_slots_have_aliases([0, 1, 1, 2], 3))
         self.assertTrue(compare.material_slots_have_aliases([0, 2], 2))
 
+    def test_exact_array_diagnostics_are_bounded_without_losing_counts(self):
+        diff = compare.Differential()
+        diff.exact("DIFF", "$.items", list(range(250)), list(range(250, 500)), "values differ")
+        stats = diff.exact_statistics["$.items"]
+        self.assertEqual(250, stats["mismatch_count"])
+        self.assertEqual(200, stats["detail_count"])
+        self.assertTrue(stats["details_truncated"])
+        self.assertEqual(200, len(diff.differences))
+        self.assertEqual("$.items[0]", stats["first_mismatch"]["path"])
+
+    def test_exact_comparison_distinguishes_integer_and_float_types(self):
+        diff = compare.Differential()
+        diff.exact("DIFF", "$.value", 1, 1.0, "exact scalar differs")
+        self.assertEqual("MISMATCH", diff.field_coverage[-1]["status"])
+
     def test_numeric_statistics_retain_all_mismatches(self):
         diff = compare.Differential()
         diff.numbers("DIFF", "$.coords", [0.0, 2.0, 3.0], [0.0, 2.5, 4.0], "coordinate mismatch", 1e-6)

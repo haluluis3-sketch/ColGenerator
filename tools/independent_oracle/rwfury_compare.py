@@ -21,6 +21,7 @@ from rwfury import Col, Dff
 from rwfury.dff_parts.mesh_export import expand_bin_mesh_indices
 
 RW_FURY_VERSION = "0.6.1"
+MAX_EXACT_DIAGNOSTIC_DETAILS = 200
 RW_FURY_SOURCE_REVISION = "24d7460bf3ff1f8171d45e086774aba596fd3bed"
 CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
 VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
@@ -52,6 +53,7 @@ class Differential:
         self.differences: list[dict[str, Any]] = []
         self.field_coverage: list[dict[str, Any]] = []
         self.numerical_statistics: dict[str, dict[str, Any]] = {}
+        self.exact_statistics: dict[str, dict[str, Any]] = {}
 
     def unsupported(self, path: str, reason: str, mandatory: bool = True) -> None:
         self.field_coverage.append({
@@ -94,11 +96,53 @@ class Differential:
         self.differences.append(item)
 
     def exact(self, code: str, path: str, left: Any, right: Any, message: str) -> None:
-        equal = left == right
-        self.field_coverage.append({"path": path, "status": "VERIFIED" if equal else "MISMATCH",
-                                    "mandatory": True, "comparison": "exact"})
-        if not equal:
-            self.mismatch(code, path, left, right, message)
+        mismatch_count = 0
+        first_mismatch: dict[str, Any] | None = None
+        details: list[tuple[str, Any, Any]] = []
+
+        def visit(current_path: str, lhs: Any, rhs: Any) -> None:
+            nonlocal mismatch_count, first_mismatch
+            if isinstance(lhs, dict) and isinstance(rhs, dict):
+                for key in sorted(set(lhs) | set(rhs)):
+                    child_path = f"{current_path}.{key}"
+                    if key not in lhs:
+                        visit(child_path, "<missing>", rhs[key])
+                    elif key not in rhs:
+                        visit(child_path, lhs[key], "<missing>")
+                    else:
+                        visit(child_path, lhs[key], rhs[key])
+                return
+            if isinstance(lhs, (list, tuple)) and isinstance(rhs, (list, tuple)):
+                if len(lhs) != len(rhs):
+                    mismatch_count += 1
+                    if first_mismatch is None:
+                        first_mismatch = {"path": current_path + ".length", "left": len(lhs), "right": len(rhs)}
+                    if len(details) < MAX_EXACT_DIAGNOSTIC_DETAILS:
+                        details.append((current_path + ".length", len(lhs), len(rhs)))
+                for index, (left_item, right_item) in enumerate(zip(lhs, rhs)):
+                    visit(f"{current_path}[{index}]", left_item, right_item)
+                return
+            equal = type(lhs) is type(rhs) and lhs == rhs
+            if not equal:
+                mismatch_count += 1
+                if first_mismatch is None:
+                    first_mismatch = {"path": current_path, "left": lhs, "right": rhs}
+                if len(details) < MAX_EXACT_DIAGNOSTIC_DETAILS:
+                    details.append((current_path, lhs, rhs))
+
+        visit(path, left, right)
+        self.exact_statistics[path] = {
+            "mismatch_count": mismatch_count,
+            "first_mismatch": first_mismatch,
+            "detail_count": len(details),
+            "details_truncated": mismatch_count > len(details),
+        }
+        self.field_coverage.append({
+            "path": path, "status": "VERIFIED" if mismatch_count == 0 else "MISMATCH",
+            "mandatory": True, "comparison": "exact", "mismatch_count": mismatch_count,
+        })
+        for mismatch_path, lhs, rhs in details:
+            self.mismatch(code, mismatch_path, lhs, rhs, message)
 
     def numbers(
         self, code: str, path: str, left: list[Any], right: list[Any],
@@ -708,6 +752,10 @@ def main() -> int:
     report["numerical_statistics"] = {
         "independent_dff": dff_diff.numerical_statistics,
         "independent_col3": col_diff.numerical_statistics,
+    }
+    report["exact_statistics"] = {
+        "independent_dff": dff_diff.exact_statistics,
+        "independent_col3": col_diff.exact_statistics,
     }
     if provenance_status == "FAIL":
         identity_diff.mismatch(
