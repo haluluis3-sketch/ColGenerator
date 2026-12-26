@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 ORACLE = ROOT / "tools" / "independent_oracle"
 
 # The comparison module's pure helpers do not need rwfury installed.
