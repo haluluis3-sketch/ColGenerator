@@ -129,4 +129,5 @@ add_test(NAME ColgenRealDffRegressionTests COMMAND colgen_real_dff_regression_te
 set_tests_properties(ColgenRealDffRegressionTests PROPERTIES
     SKIP_RETURN_CODE 77
     LABELS "real-fixture;release-gate"
+    ENVIRONMENT "COLGEN_VERIFICATION_REPORT=${CMAKE_BINARY_DIR}/real-dff-verification.json"
 )
