@@ -179,8 +179,14 @@ jobs:
             -I"${JAVA_HOME}/include/linux" \
             -Inative-engine/include \
             native-bridge/src/main/cpp/colgen_jni.cpp \
+            native-bridge/src/main/cpp/dff_pipeline_jni.cpp \
+            native-engine/src/dff/dff_chunk_parser.cpp \
+            native-engine/src/dff/dff_document_model.cpp \
+            native-engine/src/dff/dff_collision_pipeline.cpp \
             native-engine/src/geom/geometry_reconstruction.cpp \
             native-engine/src/spatial/structural_analysis.cpp \
+            native-engine/src/col_geom/basic_collision_generator.cpp \
+            native-engine/src/serialize/col_codec.cpp \
             -o "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so"
           readelf -h "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so" | tee "${RUNNER_TEMP}/jni-host-elf-header.txt"
           grep -Eq 'Machine:.*AArch64' "${RUNNER_TEMP}/jni-host-elf-header.txt"
