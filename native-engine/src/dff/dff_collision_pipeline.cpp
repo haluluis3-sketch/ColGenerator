@@ -3,6 +3,7 @@
 #include "colgen/basic_collision_generator.hpp"
 #include "colgen/dff/dff_chunk_parser.hpp"
 #include "colgen/dff/dff_document_model.hpp"
+#include "colgen/dff/dff_geometry_intake.hpp"
 #include "colgen/geometry_reconstruction.hpp"
 
 #include <algorithm>
@@ -18,11 +19,6 @@
 namespace colgen::dff {
 namespace {
 
-constexpr std::uint32_t kClump = 16U;
-constexpr std::uint32_t kGeometryList = 26U;
-constexpr std::uint32_t kGeometry = 15U;
-constexpr std::uint32_t kExtension = 3U;
-constexpr std::uint32_t kSkinPlugin = 0x116U;
 constexpr std::size_t kMaxExpandedVertices = 2'000'000U;
 constexpr std::size_t kMaxExpandedTriangles = 4'000'000U;
 
@@ -136,23 +132,6 @@ bool build_world_transform(std::size_t index, const std::vector<Frame>& frames,
     return true;
 }
 
-bool has_skin_plugin(const Chunk& geometry_chunk) {
-    for (const Chunk& child : geometry_chunk.children) {
-        if (child.type != kExtension) continue;
-        for (const Chunk& plugin : child.children) {
-            if (plugin.type == kSkinPlugin) return true;
-        }
-    }
-    return false;
-}
-
-const Chunk* find_child(const Chunk& parent, std::uint32_t type) {
-    for (const Chunk& child : parent.children) {
-        if (child.type == type) return &child;
-    }
-    return nullptr;
-}
-
 }  // namespace
 
 DffCollisionPipelineResult generate_col_from_dff(
@@ -160,48 +139,16 @@ DffCollisionPipelineResult generate_col_from_dff(
     const std::string& model_name,
     std::uint16_t model_id) {
     if (model_name.empty()) return failure("Nama model tidak boleh kosong.");
-    const ParseResult parsed = parse_dff_chunks(bytes);
-    if (!parsed.ok()) {
-        return failure(std::string("DFF chunk parsing gagal: ") + to_string(parsed.error) +
-                       " — " + parsed.message);
+    const DffGeometryIntakeResult intake = intake_dff_geometry(bytes, model_name);
+    if (!intake.ok || intake.source == nullptr) {
+        return failure(std::string("DFF Geometry Intake gagal: ") + intake.error);
     }
-    const Chunk* clump = nullptr;
-    for (const Chunk& root : parsed.roots) {
-        if (root.type == kClump) clump = &root;
-    }
-    if (clump == nullptr) return failure("DFF tidak memiliki CLUMP yang valid.");
-
-    const DocumentResult decoded = decode_dff_document(*clump, bytes);
-    if (!decoded.ok()) {
-        return failure(std::string("DFF document decoding gagal: ") +
-                       to_string(decoded.error) + " — " + decoded.message);
-    }
-    const DffDocument& document = decoded.document;
-    if (document.frames.empty() || document.geometries.empty() || document.atomics.empty()) {
-        return failure("DFF tidak memiliki FrameList, GeometryList, atau Atomic yang dapat diproses.");
-    }
-
-    const Chunk* geometry_list = find_child(*clump, kGeometryList);
-    if (geometry_list == nullptr) return failure("GeometryList chunk tidak ditemukan.");
-    std::vector<const Chunk*> geometry_chunks;
-    for (const Chunk& child : geometry_list->children) {
-        if (child.type == kGeometry) geometry_chunks.push_back(&child);
-    }
-    if (geometry_chunks.size() != document.geometries.size()) {
-        return failure("Jumlah Geometry chunk tidak konsisten dengan document model.");
-    }
-    for (std::size_t i = 0; i < geometry_chunks.size(); ++i) {
-        if (has_skin_plugin(*geometry_chunks[i])) {
-            return failure("DFF mengandung Skin plugin. Skinned geometry belum didukung dan tidak akan diproses sebagai static mesh.");
-        }
-        const GeometryDocument& geometry = document.geometries[i];
-        if (geometry.data.native_geometry ||
-            geometry.geometry_error == ParseError::UnsupportedNativeGeometry) {
-            return failure("DFF menggunakan native geometry OGL/PS2/Xbox yang belum didukung.");
-        }
-        if (geometry.geometry_error != ParseError::None) {
-            return failure("Geometry STRUCT/BinMesh tidak lolos validasi.");
-        }
+    const DffDocument& document = intake.decoded_document;
+    const colgen::CanonicalGeometry& source_geometry = intake.source->geometry();
+    if (document.frames.empty() || document.geometries.empty() || document.atomics.empty() ||
+        source_geometry.geometries.size() != document.geometries.size() ||
+        source_geometry.atomics.size() != document.atomics.size()) {
+        return failure("M1 SourceGeometry tidak konsisten dengan identitas DFF hasil decoding.");
     }
 
     // Only frames used by collision Atomics (and their parent chains) need a
@@ -234,11 +181,9 @@ DffCollisionPipelineResult generate_col_from_dff(
     canonical.geometry_kind = colgen::GeometryKind::StandardGeometry;
     canonical.validation_status = colgen::ValidationStatus::Valid;
     canonical.validation_level = colgen::ValidationLevel::L1_BinaryIntegrity;
-    canonical.traceability.source_name = model_name;
-    canonical.traceability.chunk_offset = static_cast<std::uint32_t>(
-        std::min<std::size_t>(clump->header_offset, std::numeric_limits<std::uint32_t>::max()));
+    canonical.traceability = source_geometry.traceability;
     canonical.traceability.decision_note =
-        "Decoded non-native RenderWare STRUCT/BinMesh; Atomic FrameList world transforms applied.";
+        "M1 immutable DFF SourceGeometry intake; Atomic FrameList world transforms applied once during collision preparation.";
 
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
@@ -248,64 +193,58 @@ DffCollisionPipelineResult generate_col_from_dff(
             atomic.frame_index >= world.size()) {
             return failure("Atomic merujuk Geometry atau Frame di luar batas.");
         }
-        const GeometryDocument& geometry = document.geometries[atomic.geometry_index];
-        const GeometryData& data = geometry.data;
-        if (data.morph_targets.size() != 1U || !data.morph_targets[0].has_positions ||
-            data.morph_targets[0].positions_xyz.size() !=
-                static_cast<std::size_t>(data.vertex_count) * 3U) {
-            return failure("Geometry harus memiliki tepat satu morph target dengan posisi vertex lengkap.");
+        const colgen::GeometryRef& source_ref = source_geometry.geometries[atomic.geometry_index];
+        const std::size_t source_vertex_count = source_ref.vertex_count;
+        const std::size_t source_triangle_count = source_ref.triangle_count;
+        if (source_ref.first_vertex > source_geometry.vertices.size() ||
+            source_vertex_count > source_geometry.vertices.size() - source_ref.first_vertex ||
+            source_ref.first_triangle > source_geometry.triangles.size() ||
+            source_triangle_count > source_geometry.triangles.size() - source_ref.first_triangle ||
+            source_ref.first_triangle > source_geometry.triangle_material_indices.size() ||
+            source_triangle_count > source_geometry.triangle_material_indices.size() - source_ref.first_triangle) {
+            return failure("M1 GeometryRef range is outside immutable SourceGeometry arrays.");
         }
-
-        const bool use_bin_mesh = data.has_bin_mesh && data.bin_mesh_indices_present;
-        const std::vector<MeshTriangle>& source_triangles =
-            use_bin_mesh ? data.bin_mesh_triangles : data.struct_triangles;
-        const std::vector<MaterialBinding>& material_bindings =
-            use_bin_mesh ? geometry.bin_mesh_triangle_material_bindings
-                         : geometry.struct_triangle_material_bindings;
-        if (source_triangles.empty()) return failure("Geometry tidak memiliki triangle topology yang dapat digunakan.");
-        if (material_bindings.size() != source_triangles.size()) {
-            return failure("Material binding tidak sejajar dengan triangle topology.");
+        if (source_triangle_count == 0U) {
+            return failure("M1 SourceGeometry contains no triangle topology for this Geometry.");
         }
-        if (expanded_vertices > kMaxExpandedVertices - data.vertex_count ||
-            expanded_triangles > kMaxExpandedTriangles - source_triangles.size()) {
+        if (expanded_vertices > kMaxExpandedVertices - source_vertex_count ||
+            expanded_triangles > kMaxExpandedTriangles - source_triangle_count) {
             return failure("DFF gabungan melewati batas vertex/triangle pipeline.");
         }
 
         const std::uint32_t vertex_base = static_cast<std::uint32_t>(canonical.vertices.size());
         const Transform& transform = world[atomic.frame_index];
         const bool mirrored = determinant(transform) < 0.0;
-        const auto& positions = data.morph_targets[0].positions_xyz;
-        for (std::size_t i = 0; i < positions.size(); i += 3U) {
-            const colgen::Vec3d local{
-                positions[i], positions[i + 1U], positions[i + 2U]
-            };
-            const colgen::Vec3d transformed = apply(transform, local);
+        for (std::size_t vertex_index = 0; vertex_index < source_vertex_count; ++vertex_index) {
+            const colgen::Vec3d transformed = apply(
+                transform, source_geometry.vertices[source_ref.first_vertex + vertex_index]);
             if (!finite(transformed)) return failure("Transform menghasilkan koordinat vertex non-finite.");
             canonical.vertices.push_back(transformed);
         }
 
-        for (std::size_t triangle_index = 0; triangle_index < source_triangles.size(); ++triangle_index) {
-            const MeshTriangle& source = source_triangles[triangle_index];
-            if (source.indices[0] >= data.vertex_count ||
-                source.indices[1] >= data.vertex_count ||
-                source.indices[2] >= data.vertex_count) {
-                return failure("Triangle mengandung indeks vertex di luar batas.");
+        for (std::size_t triangle_index = 0; triangle_index < source_triangle_count; ++triangle_index) {
+            const colgen::TriangleIndices& source =
+                source_geometry.triangles[source_ref.first_triangle + triangle_index];
+            if (source.i0 < source_ref.first_vertex || source.i0 >= source_ref.first_vertex + source_vertex_count ||
+                source.i1 < source_ref.first_vertex || source.i1 >= source_ref.first_vertex + source_vertex_count ||
+                source.i2 < source_ref.first_vertex || source.i2 >= source_ref.first_vertex + source_vertex_count) {
+                return failure("M1 SourceGeometry triangle references a vertex outside its Geometry range.");
             }
             const std::uint32_t material_definition =
-                material_bindings[triangle_index].material_definition;
+                source_geometry.triangle_material_indices[source_ref.first_triangle + triangle_index];
             if (material_definition > 255U) {
                 return failure("Material definition melebihi rentang surface byte COL (0–255).");
             }
-            std::uint32_t i0 = vertex_base + source.indices[0];
-            std::uint32_t i1 = vertex_base + source.indices[1];
-            std::uint32_t i2 = vertex_base + source.indices[2];
+            std::uint32_t i0 = vertex_base + (source.i0 - source_ref.first_vertex);
+            std::uint32_t i1 = vertex_base + (source.i1 - source_ref.first_vertex);
+            std::uint32_t i2 = vertex_base + (source.i2 - source_ref.first_vertex);
             if (mirrored) std::swap(i1, i2);
             canonical.triangles.push_back({i0, i1, i2});
             canonical.triangle_material_indices.push_back(material_definition);
             canonical.triangle_component_ids.push_back(static_cast<std::uint32_t>(atomic_index));
         }
-        expanded_vertices += data.vertex_count;
-        expanded_triangles += source_triangles.size();
+        expanded_vertices += source_vertex_count;
+        expanded_triangles += source_triangle_count;
     }
 
     if (canonical.vertices.empty() || canonical.triangles.empty()) {
