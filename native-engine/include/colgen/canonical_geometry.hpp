@@ -130,6 +130,7 @@ struct CanonicalGeometry {
     std::vector<std::uint32_t> triangle_material_indices;
     std::vector<std::uint32_t> triangle_component_ids;
     std::vector<std::uint32_t> triangle_material_slots;
+    std::vector<std::uint32_t> triangle_material_local_definitions;
     std::vector<SourceTriangleRef> source_struct_triangles;
     std::vector<SourceTriangleRef> source_bin_mesh_triangles;
     std::vector<std::uint32_t> bin_mesh_indices;
