@@ -86,3 +86,19 @@ The document model now preserves two distinct identities for each Geometry Mater
 Each GeometryDocument retains the slot-ordered `materials` view and additionally exposes `material_definitions`, `material_definition_for_slot`, and explicit binding arrays for STRUCT triangles, BinMesh splits, and expanded BinMesh triangles. A binding records both the original slot and canonical definition. This keeps per-split material assignment intact while making shared material identity explicit.
 
 Document validation rejects references to future or nonexistent MaterialList slots and rejects STRUCT triangle, BinMesh split, or expanded BinMesh triangle material indices outside the resolved slot table. Synthetic fixtures cover a new material followed by direct and chained references, successful STRUCT/BinMesh binding, invalid MaterialList references, and out-of-range STRUCT and BinMesh material indices. This verifies the internal contract, not target-game asset compatibility.
+
+
+## Stage 1 verification update (2026-12-26)
+
+The DFF parser validation workflow now builds the complete native engine and runs all registered CTest tests, followed by a separate ASan/UBSan build and execution of the three DFF parser/document-model test targets.
+
+Verified workflow run for the current Stage 1 branch head:
+
+- Run: https://github.com/haluluis3-sketch/ColGenerator/actions/runs/51876401737
+- Complete native-engine CTest: 8/8 passed.
+- DFF parser/document-model ASan + UBSan CTest: 3/3 passed.
+- All native-engine targets compiled successfully.
+
+These results establish host-side regression and sanitizer status for the current synthetic test corpus. They do not establish compatibility with GTA San Andreas assets: repository inventory found no real DFF fixture. The fixture intake requirements are recorded in `native-engine/tests/fixtures/dff/README.md`.
+
+Stage 1 therefore remains **in progress**. The next acceptance gate is to obtain a legally usable, provenance-recorded DFF from the intended GTA SA target, record its SHA-256 and chunk inventory, and compare decoded geometry/material/topology against an independent reference. Do not promote the parser to target-game verified based on synthetic tests or host CI alone.
