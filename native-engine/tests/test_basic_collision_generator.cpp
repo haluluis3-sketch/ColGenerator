@@ -34,6 +34,29 @@ colgen::CanonicalGeometry make_open_plane() {
     return g;
 }
 
+colgen::CanonicalGeometry make_two_disconnected_boxes() {
+    auto g = make_box();
+    const std::size_t original_vertex_count = g.vertices.size();
+    const std::size_t original_triangle_count = g.triangles.size();
+    for (std::size_t i = 0; i < original_vertex_count; ++i) {
+        const auto& vertex = g.vertices[i];
+        g.vertices.push_back({vertex.x + 5.0, vertex.y, vertex.z});
+    }
+    for (std::size_t i = 0; i < original_triangle_count; ++i) {
+        const auto& triangle = g.triangles[i];
+        g.triangles.push_back({
+            static_cast<std::uint32_t>(triangle.i0 + original_vertex_count),
+            static_cast<std::uint32_t>(triangle.i1 + original_vertex_count),
+            static_cast<std::uint32_t>(triangle.i2 + original_vertex_count)
+        });
+    }
+    g.triangle_material_indices.assign(g.triangles.size(), 1U);
+    // Same upstream owner ID is deliberate: this is one Geometry/Atomic
+    // containing two disconnected closed shells.
+    g.triangle_component_ids.assign(g.triangles.size(), 0U);
+    return g;
+}
+
 colgen::CanonicalGeometry make_sphere() {
     colgen::CanonicalGeometry g{};
     g.model_name = "icosphere";
@@ -77,6 +100,49 @@ void test_box_roundtrip() {
     const auto rb = colgen::col::read_col_buffer(
         out.serialized.bytes.data(), out.serialized.bytes.size());
     assert(rb.ok && rb.model.boxes.size() == 1u);
+}
+
+void test_disconnected_shells_are_classified_independently() {
+    const auto g = reconstruct(make_two_disconnected_boxes());
+    const auto out = colgen::col_geom::generate_basic_collision(g);
+    assert(out.ok);
+    assert(out.generated_boxes == 2U);
+    assert(out.generated_spheres == 0U);
+    assert(out.generated_faces == 0U);
+    assert(out.col_model.boxes.size() == 2U);
+}
+
+void test_primitive_keeps_explicit_surface_override() {
+    const auto g = reconstruct(make_box());
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.material_overrides = {
+        {1U, colgen::GtaPhysicalSurfaceId::WoodSolid}
+    };
+    const auto out = colgen::col_geom::generate_basic_collision(g, config);
+    assert(out.ok && out.generated_boxes == 1U);
+    assert(out.col_model.boxes[0].surface.material ==
+           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
+}
+
+void test_mixed_component_surfaces_fall_back_to_faces() {
+    auto input = make_box();
+    for (std::size_t i = 0; i < input.triangle_material_indices.size(); ++i) {
+        input.triangle_material_indices[i] = (i % 2U == 0U) ? 1U : 2U;
+    }
+    const auto g = reconstruct(input);
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.material_overrides = {
+        {1U, colgen::GtaPhysicalSurfaceId::WoodSolid},
+        {2U, colgen::GtaPhysicalSurfaceId::MetalGate}
+    };
+    const auto out = colgen::col_geom::generate_basic_collision(g, config);
+    assert(out.ok);
+    assert(out.generated_boxes == 0U && out.generated_spheres == 0U);
+    assert(out.generated_faces == g.triangles.size());
+    assert(out.col_model.faces[0].surface.material ==
+           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
+    assert(out.col_model.faces[1].surface.material ==
+           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalGate));
 }
 
 void test_sphere_primitive_roundtrip() {
@@ -171,6 +237,9 @@ void test_rejects_quantization_overflow() {
 
 int main() {
     test_box_roundtrip();
+    test_disconnected_shells_are_classified_independently();
+    test_primitive_keeps_explicit_surface_override();
+    test_mixed_component_surfaces_fall_back_to_faces();
     test_sphere_primitive_roundtrip();
     test_open_mesh_stays_faces();
     test_protected_opening_forces_mesh();
