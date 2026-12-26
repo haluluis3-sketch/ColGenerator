@@ -1,4 +1,5 @@
 #include "colgen/dff/dff_collision_pipeline.hpp"
+#include "colgen/dff/dff_chunk_parser.hpp"
 #include "colgen/col_codec.hpp"
 
 #include <bit>
@@ -35,6 +36,15 @@ void append(Bytes& out, const Bytes& value) {
 bool expect(bool value, const char* message) {
     if (!value) std::cerr << "FAIL: " << message << '\n';
     return value;
+}
+
+const colgen::dff::Chunk* find_chunk_recursive(
+    const std::vector<colgen::dff::Chunk>& chunks, std::uint32_t type) {
+    for (const auto& chunk : chunks) {
+        if (chunk.type == type) return &chunk;
+        if (const auto* nested = find_chunk_recursive(chunk.children, type)) return nested;
+    }
+    return nullptr;
 }
 
 Bytes frame_raw(std::int32_t parent, std::uint32_t px, std::uint32_t py,
@@ -343,6 +353,25 @@ int main() {
                  nan_atomic_rejected.error.find("position.x") != std::string::npos &&
                  nan_atomic_rejected.error.find("0xFFFF0000") != std::string::npos,
                  "non-finite frame is rejected with index, component, and exact raw bits when consumed by an Atomic");
+
+    // STRUCT and BinMesh independently encode the RenderWare topology.
+    // A valid-index but winding-divergent BinMesh must fail closed at intake.
+    Bytes mismatched_bin_mesh = make_dff();
+    const auto mismatched_tree = colgen::dff::parse_dff_chunks(mismatched_bin_mesh);
+    const auto* mismatched_plugin =
+        find_chunk_recursive(mismatched_tree.roots, 0x50eU);
+    ok &= expect(mismatched_tree.ok() && mismatched_plugin != nullptr,
+                 "BinMesh fixture plugin is locatable for parity mutation");
+    if (mismatched_plugin != nullptr) {
+        // BinMesh payload: 12-byte header, 8-byte split header, then indices.
+        mismatched_bin_mesh[mismatched_plugin->payload_offset + 24U] = 2U;
+        mismatched_bin_mesh[mismatched_plugin->payload_offset + 28U] = 1U;
+        const auto parity_rejected = colgen::dff::generate_col_from_dff(
+            mismatched_bin_mesh, "struct_binmesh_parity_mismatch", 50U);
+        ok &= expect(!parity_rejected.ok &&
+                     parity_rejected.error.find("STRUCT/BinMesh topology parity failed") != std::string::npos,
+                     "DFF intake rejects valid-index BinMesh when oriented topology diverges from STRUCT");
+    }
 
     const Bytes invalid{0U, 1U, 2U};
     const auto rejected = colgen::dff::generate_col_from_dff(invalid, "invalid");
