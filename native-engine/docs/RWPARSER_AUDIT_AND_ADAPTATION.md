@@ -70,3 +70,10 @@ This stage is a **bounded chunk-tree parser**, not a complete DFF decoder. It do
 ## Licensing and provenance
 
 The supplied rwparser archive contains an Apache-2.0 license. This commit does not copy its parser implementation; it records the audit and adds a separately authored bounded chunk reader. Before importing upstream source files, preserve required notices and verify the licenses of all transitive components, especially the missing `dff_converter` submodule and the `rwtools` code referenced by the upstream README.
+
+
+## DFF document relationship model
+
+Added `decode_dff_document` as the typed layer above chunk traversal. It decodes FrameList basis vectors, positions, parent indices and flags; validates parent ranges and hierarchy cycles; verifies GeometryList counts against actual GEOMETRY children; resolves each Geometry MaterialList slot using the RenderWare `-1` new-material marker and backward references; and validates triangle/BinMesh material slots. Atomic records are decoded and their frameIndex/geometryIndex references are checked against the resolved arrays. Native geometry with the explicit `UnsupportedNativeGeometry` result is retained as a geometry record with its status, so document relationships can still be validated without claiming native vertex support.
+
+Synthetic CTest coverage exercises frame transforms/parent linkage, GeometryList, material-slot reuse, Atomic references, hierarchy-cycle rejection, and out-of-range Atomic frame references. These fixtures validate the internal model contract only; they are not evidence of compatibility with an unverified game asset. Frame extension payloads, lights/cameras, texture dictionaries and full texture/material plugin semantics remain outside this stage.
