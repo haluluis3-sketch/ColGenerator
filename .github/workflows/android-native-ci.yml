@@ -6,6 +6,7 @@ on:
       - main
       - development
       - "m1/**"
+      - "feature/android-dff-workflow"
       - foundation/bootstrap
   pull_request:
     branches:
