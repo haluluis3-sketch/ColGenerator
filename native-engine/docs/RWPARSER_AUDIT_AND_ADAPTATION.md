@@ -57,7 +57,7 @@ Native geometry is explicitly rejected with `UnsupportedNativeGeometry`; the cur
 
 ## Explicit non-claims
 
-This stage is a **bounded chunk-tree parser**, not a complete DFF decoder. It does not yet decode frame transforms, geometry arrays, material references, bin-mesh indices, skin data, or OGL/PS2/Xbox native payloads. It does not yet connect Android SAF to JNI. No GTA SA DFF compatibility claim should be made until real files from the intended game/platform are covered by fixtures and the extracted geometry is checked against the native engine.
+This stage now includes a bounded chunk-tree parser, non-native Geometry STRUCT/BinMesh decoding, and a typed DFF document relationship layer for FrameList, GeometryList, MaterialList, and Atomic references. It is still not a complete DFF decoder: frame extension payloads, full texture/material semantics, skin data, platform-native OGL/PS2/Xbox vertex payloads, and Android SAF-to-JNI import are not implemented. Synthetic fixtures validate parser contracts only. No GTA SA DFF compatibility claim should be made until provenance-recorded real files from the intended game/platform are decoded and their extracted geometry is checked against the native engine.
 
 ## Next adaptation sequence
 
