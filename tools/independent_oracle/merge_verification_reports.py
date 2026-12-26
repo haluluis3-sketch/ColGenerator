@@ -13,6 +13,7 @@ REQUIRED_STAGES = (
     "col3_readback",
     "independent_dff",
     "independent_col3",
+    "independent_real_col_fixture",
     "android_runtime",
     "android_dff_parity",
 )
