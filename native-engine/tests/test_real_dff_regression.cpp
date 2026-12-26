@@ -106,6 +106,9 @@ void emit_report(const std::string& status, const std::string& message,
     const std::string report = out.str();
     const char* report_path = std::getenv("COLGEN_VERIFICATION_REPORT");
     if (report_path != nullptr && report_path[0] != '\0') {
+        if (std::filesystem::exists(report_path)) {
+            throw std::runtime_error("refusing to overwrite existing C++ verification report");
+        }
         std::ofstream file(report_path, std::ios::binary);
         if (file) file << report;
     }
@@ -251,6 +254,9 @@ int main() {
     }
     if (const char* col_path = std::getenv("COLGEN_COL3_OUTPUT");
         col_path != nullptr && col_path[0] != '\0') {
+        if (std::filesystem::exists(col_path)) {
+            throw std::runtime_error("refusing to overwrite existing generated COL3 artifact");
+        }
         std::ofstream col_file(col_path, std::ios::binary);
         if (!col_file || !col_file.write(
                 reinterpret_cast<const char*>(generated.col_bytes.data()),
