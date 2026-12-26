@@ -274,6 +274,25 @@ void test_texture_name_infers_gta_physical_surface() {
     }
 }
 
+void test_ambiguous_window_texture_does_not_force_glass() {
+    auto input = make_open_plane();
+    input.triangle_material_indices = {0U, 0U};
+    colgen::MaterialRef material{};
+    material.material_index = 0U;
+    material.texture_name = "wooden_window_frame";
+    input.materials = {material};
+    const auto g = reconstruct(input);
+
+    colgen::col_geom::BasicCollisionConfig config{};
+    config.surface_classification.default_surface = colgen::GtaPhysicalSurfaceId::Default;
+    const auto out = colgen::col_geom::generate_basic_collision(g, config);
+    assert(out.ok && out.generated_faces == 2U);
+    for (const auto& face : out.col_model.faces) {
+        assert(face.surface.material ==
+               static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
+    }
+}
+
 void test_explicit_surface_override_precedes_texture_inference() {
     auto input = make_open_plane();
     input.triangle_material_indices = {0U, 0U};
@@ -346,6 +365,7 @@ int main() {
     test_protected_opening_forces_mesh();
     test_explicit_surface_mapping_is_distinct_from_rw_material_and_category();
     test_texture_name_infers_gta_physical_surface();
+    test_ambiguous_window_texture_does_not_force_glass();
     test_explicit_surface_override_precedes_texture_inference();
     test_duplicate_surface_override_keys_are_rejected();
     test_rejects_unsupported_and_empty();
