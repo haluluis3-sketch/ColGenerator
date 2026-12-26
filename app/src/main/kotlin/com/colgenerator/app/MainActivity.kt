@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     }
                     exportMessage = writeResult.fold(
                         onSuccess = { "COL3 berhasil disimpan." },
-                        onFailure = { "Ekspor gagal: ${it.localizedMessage ?: "I/O error"}" }
+                        onFailure = { "EXPORT_FAILED · ${it.javaClass.simpleName}: ${it.localizedMessage ?: "I/O error"}" }
                     )
                 }
             }
@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity() {
                                 result.fold(
                                     onSuccess = { generationResult = it },
                                     onFailure = {
-                                        processError = it.localizedMessage ?: "DFF processing failed."
+                                        processError = formatDiagnosticError(it)
                                     }
                                 )
                                 isProcessing = false
@@ -203,6 +203,18 @@ class MainActivity : ComponentActivity() {
             if (total == 0) throw IOException("File sumber kosong.")
             return output.toByteArray()
         }
+    }
+
+    private fun formatDiagnosticError(error: Throwable): String {
+        val chain = generateSequence(error) { it.cause }
+            .take(5)
+            .mapIndexed { index, cause ->
+                "${if (index == 0) "cause" else "caused by"}[${index}]: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}"
+            }
+            .joinToString("\\n")
+        val frames = error.stackTrace.take(8).joinToString("\\n") { "  at $it" }
+        return "DFF_PROCESSING_FAILED\\n$chain" +
+            if (frames.isNotBlank()) "\\n$frames" else ""
     }
 
     private fun resolveDisplayName(uri: Uri): String {
