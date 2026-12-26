@@ -24,6 +24,10 @@ class RealDffParityInstrumentedTest {
         val reportFile = File(targetContext.filesDir, REPORT_FILE_NAME)
         val expectedFixtureSha = EXPECTED_FIXTURE_SHA256
         val expectedFixtureBytes = EXPECTED_FIXTURE_BYTES
+        val runtimeStatus = if (
+            NativeEngineBridge.ensureLoaded().isSuccess &&
+            NativeEngineBridge.getContractVersion() == "colgen-contract-v0.2.0"
+        ) "PASS" else "FAIL"
 
         val fixtureBytes = runCatching {
             instrumentation.context.assets.open(FIXTURE_ASSET_NAME).use { it.readBytes() }
@@ -35,6 +39,7 @@ class RealDffParityInstrumentedTest {
                 fixtureSha = expectedFixtureSha,
                 fixtureBytes = expectedFixtureBytes,
                 status = "BLOCKED",
+                runtimeStatus = runtimeStatus,
                 message = "Real DFF asset was not supplied to this instrumentation run.",
                 differences = JSONArray(),
                 details = JSONObject()
@@ -53,6 +58,7 @@ class RealDffParityInstrumentedTest {
                 fixtureSha = sha256(fixtureBytes),
                 fixtureBytes = fixtureBytes.size,
                 status = "BLOCKED",
+                runtimeStatus = runtimeStatus,
                 message = "Host C++ verification report was not packaged for this Android run.",
                 differences = JSONArray(),
                 details = JSONObject()
@@ -127,6 +133,7 @@ class RealDffParityInstrumentedTest {
                 fixtureSha = fixtureSha,
                 fixtureBytes = fixtureBytes.size,
                 status = "FAIL",
+                runtimeStatus = runtimeStatus,
                 message = "Android native DFF processing failed.",
                 differences = differences,
                 details = JSONObject()
@@ -213,6 +220,7 @@ class RealDffParityInstrumentedTest {
             fixtureSha = fixtureSha,
             fixtureBytes = fixtureBytes.size,
             status = status,
+            runtimeStatus = runtimeStatus,
             message = if (status == "PASS") {
                 "Android JNI executed the same C++ core and reproduced the host COL3 bytes."
             } else {
@@ -231,6 +239,7 @@ class RealDffParityInstrumentedTest {
         fixtureSha: String,
         fixtureBytes: Int,
         status: String,
+        runtimeStatus: String,
         message: String,
         differences: JSONArray,
         details: JSONObject
@@ -255,12 +264,21 @@ class RealDffParityInstrumentedTest {
             )
             .put(
                 "stages",
-                JSONObject().put(
-                    "android_runtime",
-                    JSONObject()
-                        .put("status", status)
-                        .put("details", details)
-                )
+                JSONObject()
+                    .put(
+                        "android_runtime",
+                        JSONObject()
+                            .put("status", runtimeStatus)
+                            .put("contract_version", "colgen-contract-v0.2.0")
+                            .put("details", details)
+                    )
+                    .put(
+                        "android_dff_parity",
+                        JSONObject()
+                            .put("status", status)
+                            .put("message", message)
+                            .put("details", details)
+                    )
             )
             .put("differences", differences)
             .put(
