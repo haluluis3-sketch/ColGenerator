@@ -71,7 +71,7 @@ Java_com_colgenerator_nativebridge_NativeEngineBridge_nativeGetContractVersion(
         return nullptr;
     }
 
-    return env->NewStringUTF("colgen-contract-v0.1.0");
+    return env->NewStringUTF("colgen-contract-v0.2.0");
 }
 
 JNIEXPORT jdoubleArray JNICALL
