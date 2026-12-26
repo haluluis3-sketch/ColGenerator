@@ -497,8 +497,18 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
 
     if reference.lights:
         diff.unsupported("$.lights", "rwfury exposes lights, but canonical collision intake does not project them.", mandatory=False)
+    else:
+        diff.not_applicable("$.lights", "DFF contains no light records.")
     if reference.uv_animations:
         diff.unsupported("$.uv_animations", "rwfury exposes UV animations, but canonical collision intake does not project them.", mandatory=False)
+    else:
+        diff.not_applicable("$.uv_animations", "DFF contains no UV animation records.")
+    if reference.collision is not None:
+        diff.unsupported("$.embedded_collision",
+                         "Embedded collision bytes are not consumed by canonical DFF collision intake.",
+                         mandatory=False)
+    else:
+        diff.not_applicable("$.embedded_collision", "DFF contains no embedded collision extension.")
 
     for index, (cpp_atomic, ref_atomic) in enumerate(
         zip(cpp.get("atomics", []), reference.atomics)
