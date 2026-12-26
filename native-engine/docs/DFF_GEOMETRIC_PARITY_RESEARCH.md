@@ -98,6 +98,16 @@ A user-supplied copy was inspected on 2026-12-26. Its external download URL/orig
 - MaterialList has 10 new material definitions. STRUCT triangle material fields are all zero, while BinMesh splits reference material slots 0 through 9; collision material binding must therefore use the selected BinMesh split bindings rather than assume STRUCT triangle material values describe the split topology.
 - Geometry Extension children include BinMesh (1294 / `0x50E`), Breakable Model (39056125), Extra Vert Color (39056121), and 2d Effect (39056120). The latter three are currently opaque to the canonical Geometry projection. Their presence is a concrete M2 coverage gap: preserve an explicit opaque-plugin inventory (ID, source offset, payload length and digest) or document a deliberate unsupported/ignored policy before claiming full source-metadata parity.
 
+The plugin payload digests were measured independently from the uploaded bytes (12-byte chunk headers excluded):
+| Plugin | Header offset | Payload bytes | Payload SHA-256 |
+|---|---:|---:|---|
+| BinMesh (`0x50E`) | 56046 | 20228 | `c28600da9d9fef44832d2a1680cb9f1a91359112b49a98a2726a1869e9e95c91` |
+| Breakable Model | 76286 | 4 | `df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119` |
+| Extra Vert Color | 76302 | 6732 | `7e1fbfad41c3bd1b3e8a945e9adc74dfade42b5957acd988d7f76b4b8b871a5c` |
+| 2d Effect | 83046 | 204 | `281c8a589acd36d54a461f0704717051405c2ff90f6f6834e41307422627e6f1` |
+
+A machine-readable record is stored at `native-engine/tests/fixtures/barrio3b_lae.manifest.json`. The original binary is intentionally not redistributed in the repository; its SHA-256 and the per-plugin payload digests pin the exact supplied sample.
+
 These observations were measured directly from the supplied bytes with an independent bounded chunk/field inspection. They are not yet a claim that ColGenerator's current parser was executed against this uploaded byte array in CI. The user's earlier Android diagnostic reports successful processing of a file with this name and the expected 1,682/1,678 counts, but it did not record the input hash or APK commit, so it cannot be cryptographically tied to this exact upload.
 
 ## Important semantic boundary
