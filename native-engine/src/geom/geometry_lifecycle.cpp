@@ -410,6 +410,7 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         for (const double value : frame.local_transform.m) hash.real(value);
         for (const double value : frame.world_transform.m) hash.real(value);
         hash.integer(static_cast<std::uint8_t>(frame.negative_determinant));
+        hash.integer(frame.source_flags);
     }
 
     hash.integer(static_cast<std::uint64_t>(geometry.geometries.size()));
@@ -424,6 +425,17 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(geometry_ref.first_uv_set);
         hash.integer(geometry_ref.first_color_byte);
         hash.integer(geometry_ref.color_byte_count);
+        hash.integer(geometry_ref.first_material);
+        hash.integer(geometry_ref.material_count);
+        hash.integer(geometry_ref.first_material_slot);
+        hash.integer(geometry_ref.material_slot_count);
+        hash.integer(geometry_ref.first_struct_triangle);
+        hash.integer(geometry_ref.struct_triangle_count);
+        hash.integer(geometry_ref.first_bin_mesh_triangle);
+        hash.integer(geometry_ref.bin_mesh_triangle_count);
+        hash.integer(geometry_ref.first_bin_mesh_split);
+        hash.integer(geometry_ref.bin_mesh_split_count);
+        hash.integer(geometry_ref.bin_mesh_face_type);
         for (const double value : geometry_ref.morph_target_sphere) hash.real(value);
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_normals));
         hash.integer(geometry_ref.uv_set_count);
@@ -435,13 +447,54 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(atomic.atomic_index);
         hash.integer(atomic.frame_id);
         hash.integer(atomic.geometry_index);
+        hash.integer(atomic.source_flags);
     }
 
     hash.integer(static_cast<std::uint64_t>(geometry.materials.size()));
     for (const auto& material : geometry.materials) {
         hash.integer(material.material_index);
+        hash.integer(material.source_geometry_index);
+        hash.integer(material.source_definition_index);
+        hash.integer(material.renderware_flags);
+        for (const std::uint8_t value : material.color_rgba) hash.integer(value);
+        hash.integer(static_cast<std::uint8_t>(material.textured));
+        hash.real(material.ambient);
+        hash.real(material.specular);
+        hash.real(material.diffuse);
         hash.string(material.texture_name);
         hash.integer(static_cast<std::uint8_t>(material.has_alpha));
+    }
+
+    hash.integer(static_cast<std::uint64_t>(geometry.material_slot_to_definition.size()));
+    for (const std::uint32_t value : geometry.material_slot_to_definition) hash.integer(value);
+
+    const auto hash_source_triangles = [&hash](const std::vector<SourceTriangleRef>& triangles) {
+        hash.integer(static_cast<std::uint64_t>(triangles.size()));
+        for (const auto& triangle : triangles) {
+            hash.integer(triangle.geometry_index);
+            hash.integer(triangle.vertex0);
+            hash.integer(triangle.vertex1);
+            hash.integer(triangle.vertex2);
+            hash.integer(triangle.material_slot);
+            hash.integer(triangle.material_definition);
+        }
+    };
+    hash_source_triangles(geometry.source_struct_triangles);
+    hash_source_triangles(geometry.source_bin_mesh_triangles);
+
+    hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_slots.size()));
+    for (const std::uint32_t value : geometry.triangle_material_slots) hash.integer(value);
+    hash.integer(static_cast<std::uint64_t>(geometry.bin_mesh_indices.size()));
+    for (const std::uint32_t value : geometry.bin_mesh_indices) hash.integer(value);
+    hash.integer(static_cast<std::uint64_t>(geometry.bin_mesh_splits.size()));
+    for (const auto& split : geometry.bin_mesh_splits) {
+        hash.integer(split.geometry_index);
+        hash.integer(split.material_slot);
+        hash.integer(split.material_definition);
+        hash.integer(split.face_type);
+        hash.integer(split.first_index);
+        hash.integer(split.index_count);
+        hash.integer(split.declared_index_count);
     }
 
     hash.integer(static_cast<std::uint8_t>(geometry.bounds_aabb.valid));
