@@ -28,7 +28,10 @@ Before creating M1 `SourceGeometry`, intake runs a deterministic parity check be
 - every STRUCT and BinMesh triangle, original material slot, Geometry-local material ordinal, and canonical source material identity;
 - every BinMesh split and raw index;
 - the selected collision topology;
+- every Geometry source chunk-header offset, plus the CLUMP RenderWare version and root offset;
 - every Atomic's index, Frame/Geometry reference, flags, and reserved field.
+
+The provenance gate checks source offsets against the original chunk tree independently of the decoded document projection. Regression coverage compares every Geometry offset and all twelve Frame float32 bit patterns against the source decoder. This prevents correct-looking geometry values from masking a source-identity or offset drift.
 
 Any mismatch returns an intake error. The M1 content fingerprint includes all of these retained source fields, so later WorkingGeometry changes cannot silently erase source identity.
 
