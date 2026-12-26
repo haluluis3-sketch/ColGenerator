@@ -66,6 +66,8 @@ struct Material {
     std::uint32_t reserved = 0;
     std::uint32_t textured_marker = 0;
     std::string texture_name;
+    std::string texture_mask_name;
+    std::uint32_t texture_filter_addressing = 0U;
     float ambient = 0.0F;
     float specular = 0.0F;
     float diffuse = 0.0F;
