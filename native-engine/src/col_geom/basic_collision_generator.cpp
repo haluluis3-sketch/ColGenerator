@@ -78,8 +78,16 @@ std::vector<std::uint32_t> edge_connected_components(const CanonicalGeometry& ge
         }
     }
 
+    // Stable IDs are assigned in first-triangle encounter order, matching
+    // the StructuralAnalysisEngine's surface-component contract.
+    std::map<std::uint32_t, std::uint32_t> stable_ids;
     std::vector<std::uint32_t> components(count);
-    for (std::size_t i = 0; i < count; ++i) components[i] = root(static_cast<std::uint32_t>(i));
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint32_t component_root = root(static_cast<std::uint32_t>(i));
+        const auto inserted = stable_ids.emplace(
+            component_root, static_cast<std::uint32_t>(stable_ids.size()));
+        components[i] = inserted.first->second;
+    }
     return components;
 }
 
@@ -472,8 +480,19 @@ BasicCollisionResult generate_basic_collision(
     Aabb3d overall{};
     std::vector<std::uint32_t> vertex_remap(
         geometry.vertices.size(), std::numeric_limits<std::uint32_t>::max());
-    const bool protect_openings = !geometry.topology.protected_openings.empty() ||
-        !result.structural_analysis.protected_regions.empty();
+    // M3 metadata has no source-shell identity, so remain fail-closed for
+    // those inherited openings. New structural features carry stable
+    // edge-connected surface IDs and only protect their matching component.
+    bool protect_all_components = !geometry.topology.protected_openings.empty();
+    std::set<std::uint32_t> protected_surface_components;
+    for (const auto& feature : result.structural_analysis.protected_regions) {
+        if (feature.surface_component_ids.empty()) {
+            protect_all_components = true;
+        } else {
+            protected_surface_components.insert(
+                feature.surface_component_ids.begin(), feature.surface_component_ids.end());
+        }
+    }
 
     for (const auto& entry : components) {
         const auto& component = entry.second;
@@ -514,10 +533,11 @@ BasicCollisionResult generate_basic_collision(
             metrics.dz > kGeometryEpsilon &&
             metrics.fill_ratio >= config.box_volume_fill_min;
 
-        // Openings discovered by either the source metadata or spatial analysis
-        // keep the conservative mesh path. A single protected aperture must not
-        // be replaced by a bounding primitive that may seal it.
-        if (protect_openings || !metrics.closed || !uniform_component_surface) {
+        // Only the connected shell that owns a detected aperture is forced
+        // to mesh mode. Unrelated closed/convex shells may still use a primitive.
+        const bool component_protected = protect_all_components ||
+            protected_surface_components.count(component.id) != 0U;
+        if (component_protected || !metrics.closed || !uniform_component_surface) {
             if (config.allow_mesh_faces) {
                 append_mesh_faces(geometry, component, vertex_remap, model, config, result);
                 if (!result.diagnostics.errors.empty() &&
