@@ -131,7 +131,9 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     }
     u16(geometry_struct, 1U);
     u16(geometry_struct, 0U);
-    u16(geometry_struct, 0U);
+    // Keep Geometry STRUCT and BinMesh material assignments in parity. The
+    // second-material fixture deliberately selects slot 1 in both sources.
+    u16(geometry_struct, static_cast<std::uint16_t>(bin_mesh_material_index));
     u16(geometry_struct, 2U);
     for (float value : {0.F,0.F,0.F,1.F}) f32(geometry_struct, value);
     u32(geometry_struct, 1U);
