@@ -147,6 +147,10 @@ int main() {
                          "XYZ positions should contain three vertices");
             ok &= expect(geometry.morph_targets[0].normals_xyz.size() == 9U,
                          "XYZ normals should contain three vertices");
+            ok &= expect(geometry.uv_sets.size() == 1U && geometry.uv_sets[0].size() == 6U,
+                         "one UV set should contain two coordinates per vertex");
+            ok &= expect(geometry.vertex_colors_rgba.size() == 12U,
+                         "prelit colors should contain four channels per vertex");
             ok &= expect(geometry.struct_triangles.size() == 1U,
                          "STRUCT triangle should be decoded");
             ok &= expect(geometry.struct_triangles[0].indices[0] == 0U &&
