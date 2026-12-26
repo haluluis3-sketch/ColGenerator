@@ -56,6 +56,11 @@ enum class GeometryKind : std::uint8_t {
     UnsupportedGeometry
 };
 
+// Semantic role of the model. This is metadata, not a physical collision surface.
+enum class ObjectCategory : std::uint8_t {
+    Unknown = 0, Ground, Road, Wall, Fence, Tree, Building, Prop, Vehicle, Water
+};
+
 enum class ColTargetFormat : std::uint8_t {
     Col2 = 2,
     Col3 = 3,
