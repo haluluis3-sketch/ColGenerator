@@ -559,13 +559,22 @@ def main() -> int:
     if report.get("contract_version") != VERIFICATION_CONTRACT["contract_version"]:
         raise SystemExit("unsupported or missing C++ verification contract version")
     try:
-        from importlib.metadata import version as package_version
-        installed_version = package_version("rwfury")
+        from importlib.metadata import distribution
+        installed_distribution = distribution("rwfury")
+        installed_version = installed_distribution.version
+        direct_url_text = installed_distribution.read_text("direct_url.json")
+        direct_url = json.loads(direct_url_text) if direct_url_text else {}
+        installed_revision = direct_url.get("vcs_info", {}).get("commit_id")
     except Exception as error:
-        raise SystemExit(f"unable to identify installed rwfury package: {error}") from error
+        raise SystemExit(f"unable to identify installed rwfury package and source revision: {error}") from error
     if installed_version != RW_FURY_VERSION:
         raise SystemExit(
             f"rwfury version mismatch: expected {RW_FURY_VERSION}, found {installed_version}"
+        )
+    if installed_revision != RW_FURY_SOURCE_REVISION:
+        raise SystemExit(
+            "rwfury source revision mismatch: "
+            f"expected {RW_FURY_SOURCE_REVISION}, found {installed_revision or 'unverified'}"
         )
     canonical_dff = json.loads(args.canonical_dff.read_text(encoding="utf-8"))
     canonical_col3 = json.loads(args.canonical_col3.read_text(encoding="utf-8"))

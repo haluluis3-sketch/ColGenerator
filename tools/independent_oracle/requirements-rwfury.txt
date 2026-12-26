@@ -1,1 +1,1 @@
-rwfury==0.6.1
+rwfury @ git+https://github.com/Hancapo/rwfury.git@24d7460bf3ff1f8171d45e086774aba596fd3bed
