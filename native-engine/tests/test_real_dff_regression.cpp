@@ -108,7 +108,7 @@ int main() {
         return EXIT_FAILURE;
     }
     const std::vector<std::uint8_t> bytes(
-        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>{});
     const std::string source_sha = colgen::geometry::compute_sha256_hex(bytes.data(), bytes.size());
     if (bytes.size() != kExpectedBytes || source_sha != kExpectedSha256) {
         emit_report("FAIL", "Fixture byte size or SHA-256 differs from the pinned manifest.",
