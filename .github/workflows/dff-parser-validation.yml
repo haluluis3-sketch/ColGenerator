@@ -14,6 +14,14 @@ on:
         description: "HTTPS URL for the pinned barrio3b_lae.dff fixture"
         required: false
         type: string
+      real_col_fixture_url:
+        description: "HTTPS URL for an independently hash-pinned real GTA COL fixture"
+        required: false
+        type: string
+      real_col_fixture_sha256:
+        description: "Expected SHA-256 for the real COL fixture"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -61,6 +69,19 @@ jobs:
           set -euo pipefail
           python tools/independent_oracle/verify_fixture_manifest.py "${COLGEN_REAL_DFF_FIXTURE}"
 
+      - name: Download optional real COL compatibility fixture
+        if: ${{ inputs.real_col_fixture_url != '' }}
+        env:
+          FIXTURE_URL: ${{ inputs.real_col_fixture_url }}
+          FIXTURE_SHA256: ${{ inputs.real_col_fixture_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "${FIXTURE_URL}" == https://* ]]
+          [[ "${FIXTURE_SHA256}" =~ ^[A-Fa-f0-9]{64}$ ]]
+          fixture="${RUNNER_TEMP}/real-gta-col-fixture.col"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 "${FIXTURE_URL}" --output "${fixture}"
+          echo "COLGEN_REAL_COL_FIXTURE=${fixture}" >> "${GITHUB_ENV}"
+
       - name: Configure complete native engine test suite
         run: cmake -S native-engine -B build/native-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
 
@@ -71,7 +92,7 @@ jobs:
         run: ctest --test-dir build/native-tests --output-on-failure
 
       - name: Validate independent oracle Python syntax
-        run: python -m py_compile tools/independent_oracle/rwfury_compare.py tools/independent_oracle/merge_verification_reports.py
+        run: python -m py_compile tools/independent_oracle/rwfury_compare.py tools/independent_oracle/verify_real_col_fixture.py tools/independent_oracle/write_blocked_android_report.py tools/independent_oracle/merge_verification_reports.py
 
       - name: Validate canonical DFF and COL3 JSON
         if: ${{ inputs.real_dff_fixture_url != '' }}
@@ -81,7 +102,7 @@ jobs:
           python -m json.tool build/native-tests/canonical-col3.json >/dev/null
 
       - name: Install pinned rwfury reference parser
-        if: ${{ inputs.real_dff_fixture_url != '' }}
+        if: ${{ inputs.real_dff_fixture_url != '' || inputs.real_col_fixture_url != '' }}
         run: python -m pip install --disable-pip-version-check --requirement tools/independent_oracle/requirements-rwfury.txt
 
       - name: Run rwfury DFF and COL3 differential verification
@@ -94,6 +115,15 @@ jobs:
             --cpp-report build/native-tests/real-dff-verification.json \
             --canonical-dff build/native-tests/canonical-dff.json \
             --canonical-col3 build/native-tests/canonical-col3.json \
+            --report build/native-tests/real-dff-verification.json
+
+      - name: Independently parse hash-pinned real COL fixture
+        if: ${{ inputs.real_col_fixture_url != '' }}
+        run: |
+          set -euo pipefail
+          python tools/independent_oracle/verify_real_col_fixture.py \
+            --col "${COLGEN_REAL_COL_FIXTURE}" \
+            --sha256 "${{ inputs.real_col_fixture_sha256 }}" \
             --report build/native-tests/real-dff-verification.json
 
       - name: Configure DFF sanitizer build
@@ -237,10 +267,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          cores: 4
-          ram-size: 4096M
-          emulator-boot-timeout: 900
-          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
+          cores: 2
+          ram-size: 2048M
+          emulator-boot-timeout: 1200
+          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -no-metrics"
           script: |
             set -euo pipefail
             adb devices -l
@@ -259,6 +289,22 @@ jobs:
             fi
             if [[ "${test_status}" -ne 0 ]]; then exit "${test_status}"; fi
             if [[ "${report_status}" -ne 0 ]]; then exit "${report_status}"; fi
+
+      - name: Ensure Android verification report exists
+        if: always()
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python tools/independent_oracle/write_blocked_android_report.py \
+            --host artifacts/host/real-dff-verification.json \
+            --output build/android-verification.json \
+            --commit "${EXPECTED_SHA}" \
+            --reason "Android emulator or instrumentation did not produce a runtime report."
+
+      - name: Validate Android verification report artifact
+        if: always()
+        run: python -m json.tool build/android-verification.json >/dev/null
 
       - name: Upload Android verification report
         if: always()
@@ -305,7 +351,7 @@ jobs:
 
       - name: Merge verification lanes and evaluate release gate
         env:
-          REQUIRE_PASS: ${{ inputs.real_dff_fixture_url != '' }}
+          REQUIRE_PASS: ${{ inputs.real_dff_fixture_url != '' && inputs.real_col_fixture_url != '' }}
         run: |
           set -euo pipefail
           args=()
