@@ -417,7 +417,7 @@ DffGeometryIntakeResult intake_dff_geometry(
         const GeometryDocument& geometry = decoded.document.geometries[geometry_index];
         const GeometryData& data = geometry.data;
         if (geometry.geometry_error != ParseError::None || data.native_geometry ||
-            has_skin_plugin(geometry_chunks[geometry_index])) {
+            has_skin_plugin(*geometry_chunks[geometry_index])) {
             return fail("DFF intake supports only decoded non-native, non-skinned Geometry.");
         }
         if (data.morph_targets.size() != 1U || !data.morph_targets[0].has_positions ||
