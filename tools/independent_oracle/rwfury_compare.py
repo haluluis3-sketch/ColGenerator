@@ -556,7 +556,8 @@ def compare_col3_header(cpp: dict[str, Any], data: bytes, diff: Differential) ->
         diff.mismatch("DIFF_COL3_HEADER", "$.header.size", 120, len(data),
                       "COL3 header is truncated.")
         return
-    diff.exact("DIFF_COL3_HEADER", "$.header.magic", b"COL3", data[:4],
+    diff.exact("DIFF_COL3_HEADER", "$.header.magic", "COL3",
+               data[:4].decode("ascii", errors="replace"),
                "Generated collision file is not COL3.")
     declared_size = struct.unpack_from("<I", data, 4)[0]
     diff.exact("DIFF_COL3_HEADER", "$.header.file_size", len(data) - 8, declared_size,

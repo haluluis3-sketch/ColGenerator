@@ -103,6 +103,18 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertEqual(("NOT_VERIFIED", None), compare.verify_processing_config({}))
         self.assertEqual(("FAIL", "Z" * 64), compare.verify_processing_config({"canonical_json": config_json, "sha256": "Z" * 64}))
 
+    def test_malformed_col3_magic_diagnostic_is_json_serializable(self):
+        diff = compare.Differential()
+        cpp = {
+            "sphere_count": 0, "box_count": 0, "faces": [],
+            "line_count": 0, "expected_header_flags": 0,
+            "shadow_faces": [], "shadow_vertices": [], "vertices": [],
+        }
+        compare.compare_col3_header(cpp, b"NOPE" + bytes(116), diff)
+        encoded = json.dumps(diff.differences)
+        self.assertIn("DIFF_COL3_HEADER", encoded)
+        self.assertTrue(any(item["path"] == "$.header.magic" for item in diff.differences))
+
     def test_processing_config_failure_diagnostic_is_preserved(self):
         diff = compare.Differential()
         compare.record_processing_config_diagnostic(diff, "FAIL", "0" * 64)
