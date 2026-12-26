@@ -4,6 +4,7 @@
 #include "colgen/geometry_lifecycle.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -123,7 +124,32 @@ int main() {
 
     const auto& source = *intake.source;
     const auto& geometry = source.geometry();
+    const std::array<std::uint32_t, 4> expected_plugin_ids{
+        0x50eU, 39056125U, 39056121U, 39056120U
+    };
+    const std::array<std::uint32_t, 4> expected_plugin_sizes{
+        20228U, 4U, 6732U, 204U
+    };
+    const std::array<std::uint64_t, 4> expected_plugin_offsets{
+        56046U, 76286U, 76302U, 83046U
+    };
+    const std::array<const char*, 4> expected_plugin_sha256{
+        "c28600da9d9fef44832d2a1680cb9f1a91359112b49a98a2726a1869e9e95c91",
+        "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+        "7e1fbfad41c3bd1b3e8a945e9adc74dfade42b5957acd988d7f76b4b8b871a5c",
+        "281c8a589acd36d54a461f0704717051405c2ff90f6f6834e41307422627e6f1"
+    };
+    bool plugins_ok = geometry.source_plugins.size() == expected_plugin_ids.size();
+    for (std::size_t i = 0; plugins_ok && i < expected_plugin_ids.size(); ++i) {
+        const auto& plugin = geometry.source_plugins[i];
+        plugins_ok = plugin.geometry_index == 0U &&
+            plugin.plugin_id == expected_plugin_ids[i] &&
+            plugin.source_chunk_offset == expected_plugin_offsets[i] &&
+            plugin.payload_size == expected_plugin_sizes[i] &&
+            plugin.payload_sha256 == expected_plugin_sha256[i];
+    }
     const bool geometry_ok =
+        plugins_ok &&
         intake.geometry_count == 1U &&
         intake.atomic_count == 1U &&
         geometry.geometries.size() == 1U &&
