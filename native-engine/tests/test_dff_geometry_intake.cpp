@@ -1,9 +1,11 @@
 #include "colgen/dff/dff_geometry_intake.hpp"
 
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -14,9 +16,11 @@ void u32(Bytes& o, std::uint32_t v) { for (unsigned i=0;i<4U;++i) o.push_back(st
 void f32(Bytes& o, float v) { u32(o, std::bit_cast<std::uint32_t>(v)); }
 Bytes chunk(std::uint32_t type, const Bytes& p) { Bytes o; u32(o,type); u32(o,static_cast<std::uint32_t>(p.size())); u32(o,0x1803ffffU); o.insert(o.end(),p.begin(),p.end()); return o; }
 void append(Bytes& o,const Bytes& v) { o.insert(o.end(),v.begin(),v.end()); }
-Bytes make_fixture(bool include_normals = true) {
+Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
     Bytes fs; u32(fs,1U);
-    for(float v:{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F}) f32(fs,v);
+    std::array<float,12> frame_values{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F};
+    if(nonfinite_frame) frame_values[0]=std::numeric_limits<float>::quiet_NaN();
+    for(float v:frame_values) f32(fs,v);
     u32(fs,0xffffffffU); u32(fs,0x55U);
     Bytes gs; u16(gs,include_normals ? 0x1cU : 0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
     for(std::uint8_t v:{255U,128U,64U,255U, 10U,20U,30U,255U, 1U,2U,3U,255U}) gs.push_back(v);
@@ -197,6 +201,19 @@ int main() {
             zero_normals = zero_normals && normal.x==0.0 && normal.y==0.0 && normal.z==0.0;
         ok &= expect(!ng.geometries.empty() && !ng.geometries[0].has_normals && zero_normals,
             "Absent normals are represented by explicit per-Geometry absence metadata and aligned zero placeholders");
+    }
+    const auto nonfinite_frame_bytes=make_fixture(true,true);
+    const auto nonfinite_frame=colgen::dff::intake_dff_geometry(
+        nonfinite_frame_bytes,"nonfinite_frame.dff");
+    ok &= expect(nonfinite_frame.ok && nonfinite_frame.source!=nullptr,
+        "Intake preserves non-finite Frame source data for later Atomic-use validation");
+    if(nonfinite_frame.ok && nonfinite_frame.source) {
+        const auto& frame=nonfinite_frame.source->geometry().frames[0];
+        ok &= expect(!frame.source_transform_finite && frame.first_non_finite_component==0U &&
+            frame.source_transform_bits[0]==std::bit_cast<std::uint32_t>(
+                std::numeric_limits<float>::quiet_NaN()) &&
+            std::isnan(frame.local_transform.m[0]),
+            "Non-finite Frame value, diagnostic component, and exact raw bits survive source intake");
     }
     const Bytes invalid{0U,1U,2U};
     const auto rejected=colgen::dff::intake_dff_geometry(invalid,"bad.dff");
