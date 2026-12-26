@@ -9,12 +9,15 @@ namespace colgen::dff {
 namespace {
 
 constexpr std::uint32_t kStruct = 1U;
+constexpr std::uint32_t kExtension = 3U;
+constexpr std::uint32_t kCamera = 5U;
 constexpr std::uint32_t kTexture = 6U;
 constexpr std::uint32_t kMaterial = 7U;
 constexpr std::uint32_t kMaterialList = 8U;
 constexpr std::uint32_t kFrameList = 14U;
 constexpr std::uint32_t kGeometry = 15U;
 constexpr std::uint32_t kClump = 16U;
+constexpr std::uint32_t kLight = 18U;
 constexpr std::uint32_t kAtomic = 20U;
 constexpr std::uint32_t kGeometryList = 26U;
 
@@ -312,11 +315,6 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         document_limits.max_cameras == 0U || document_limits.max_materials_per_geometry == 0U) {
         return fail(DocumentError::InvalidClumpStruct, clump_chunk.header_offset,
                     "DFF document limits must be non-zero.");
-    }
-
-    if (document_limits.max_lights == 0U || document_limits.max_cameras == 0U) {
-        return fail(DocumentError::InvalidClumpStruct, clump_chunk.header_offset,
-                    "DFF light and camera limits must be non-zero.");
     }
 
     const std::vector<Chunk>& root_children = clump_chunk.children;
