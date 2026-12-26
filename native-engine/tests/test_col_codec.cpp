@@ -49,6 +49,8 @@ void roundtrip(ColTargetFormat f) {
     assert(w.ok);
     auto r=col::read_col_buffer(w.bytes.data(),w.bytes.size());
     assert(r.ok);
+    assert(r.model.model_name==m.model_name);
+    assert(r.model.model_id==m.model_id);
     assert(r.model.vertices.size()==m.vertices.size());
     assert(r.model.faces.size()==1);
     assert(r.model.spheres.size()==1);
@@ -65,6 +67,9 @@ void header_layout(ColTargetFormat f) {
 
     // GTA COL2/COL3 header: uint16 sphere/box/face counts, uint8 line count,
     // alignment byte, flags, then section offsets. There is no vertex-count field.
+    // FileHeader stores 22 name bytes followed by the uint16 model ID.
+    assert(u16(w.bytes,30)==42);
+    assert(std::string(reinterpret_cast<const char*>(w.bytes.data()+8))=="fixture");
     assert(u16(w.bytes,72)==1);
     assert(u16(w.bytes,74)==1);
     assert(u16(w.bytes,76)==1);
