@@ -104,6 +104,7 @@ std::string compute_canonical_fingerprint_hex(const CanonicalGeometry& g) {
     std::uint64_t h=14695981039346656037ULL;
     h=hash_string(h,g.model_name);
     h=hash_unsigned(h,static_cast<std::uint8_t>(g.geometry_kind));
+    h=hash_unsigned(h,static_cast<std::uint8_t>(g.object_category));
     h=hash_unsigned(h,static_cast<std::uint8_t>(g.validation_status));
     h=hash_unsigned(h,static_cast<std::uint8_t>(g.validation_level));
     h=hash_unsigned(h,static_cast<std::uint64_t>(g.vertices.size()));
