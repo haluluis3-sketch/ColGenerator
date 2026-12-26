@@ -112,7 +112,7 @@ void rejects_quantization_collapsed_faces() {
     const auto write=col::write_col_model(m);
     assert(!write.ok);
     assert(!write.diagnostics.errors.empty());
-    assert(write.diagnostics.errors.back().id=="ERR_COL_FACE_QUANTIZATION");
+    assert(write.diagnostics.errors.back().error_id=="ERR_COL_FACE_QUANTIZATION");
 }
 
 void rejects_collapsed_shadow_faces() {
@@ -125,7 +125,7 @@ void rejects_collapsed_shadow_faces() {
     const auto write=col::write_col_model(m);
     assert(!write.ok);
     assert(!write.diagnostics.errors.empty());
-    assert(write.diagnostics.errors.back().id=="ERR_COL_SHADOW_FACE_QUANTIZATION");
+    assert(write.diagnostics.errors.back().error_id=="ERR_COL_SHADOW_FACE_QUANTIZATION");
 }
 
 void rejects() {
