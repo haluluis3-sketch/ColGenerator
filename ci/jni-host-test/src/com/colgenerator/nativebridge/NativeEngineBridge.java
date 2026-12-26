@@ -128,6 +128,18 @@ public final class NativeEngineBridge {
     }
 
     private static void verifyConcurrentCalls(NativeEngineBridge bridge) throws Exception {
+        double[] meshVertices = {
+                -0.5, 0.0, 0.0,  1.5, 0.0, 0.0,
+                 1.5, 0.0, 2.6, -0.5, 0.0, 2.6,
+                 0.0, 0.0, 0.2,  1.0, 0.0, 0.2,
+                 1.0, 0.0, 2.2,  0.0, 0.0, 2.2
+        };
+        int[] meshTriangles = {
+                0, 1, 5,  0, 5, 4,
+                1, 2, 6,  1, 6, 5,
+                2, 3, 7,  2, 7, 6,
+                3, 0, 4,  3, 4, 7
+        };
         ExecutorService executor = Executors.newFixedThreadPool(4);
         try {
             List<Callable<Boolean>> calls = new ArrayList<>();
@@ -139,10 +151,16 @@ public final class NativeEngineBridge {
                         data[i] = (byte) ((i + taskIndex) & 0xff);
                     }
                     long[] summary = bridge.nativeInspectPayload(data);
+                    double[] geometry = bridge.nativeAnalyzeGeometry(
+                            "concurrent-arm64-doorway-" + taskIndex, meshVertices, meshTriangles);
                     return summary != null
                             && summary.length == 4
                             && summary[0] == data.length
-                            && summary[1] == fnv1a32(data);
+                            && summary[1] == fnv1a32(data)
+                            && geometry != null
+                            && geometry.length == 27
+                            && geometry[12] == 1.0
+                            && geometry[15] == 1.0;
                 });
             }
 
