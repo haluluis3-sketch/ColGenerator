@@ -388,12 +388,7 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          python tools/independent_oracle/write_blocked_android_report.py \\
-            --host artifacts/host/real-dff-verification.json \\
-            --output artifacts/android/android-verification.json \\
-            --commit "${EXPECTED_SHA}" \\
-            --reason "Android instrumentation job was skipped or did not upload its verification report; runtime parity is unverified."
-
+          python tools/independent_oracle/write_blocked_android_report.py --host artifacts/host/real-dff-verification.json --output artifacts/android/android-verification.json --commit "${EXPECTED_SHA}" --reason "Android instrumentation job was skipped or did not upload its verification report; runtime parity is unverified."
       - name: Merge verification lanes and evaluate release gate
         env:
           REQUIRE_PASS: ${{ inputs.real_dff_fixture_url != '' }}
