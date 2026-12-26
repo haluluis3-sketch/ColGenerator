@@ -8,7 +8,7 @@
 - `GeometryRef` records every GeometryList index, source chunk offset, vertex range, triangle range, source flags, morph-target sphere, UV-set range, and prelight-color byte range.
 - `AtomicRef` records every Atomic index and its exact FrameList and GeometryList references. Repeated Atomics that reuse one Geometry remain distinct.
 - `FrameNode` retains frame indices, parent indices, and local matrices. World transforms are deliberately not applied during intake; M1 starts in RenderWare Geometry-local coordinates.
-- Positions, optional normals, UV sets, prelight colors, selected collision topology, and material-definition identities are copied into the immutable canonical source snapshot. No welding, repair, simplification, quantization, or other mesh optimization occurs.
+- Positions, per-Geometry optional normals (with explicit presence metadata), UV sets, prelight colors, morph-target bounding spheres, selected collision topology, and source-wide material-definition identities are copied into the immutable canonical source snapshot. For geometries without normals, the aligned normal range is zero-filled and `GeometryRef.has_normals` remains false. No welding, repair, simplification, quantization, or other mesh optimization occurs.
 - The decoded DFF document is retained in the intake result so consumers and regression tests can compare the canonical collision projection with the exact decoder output.
 
 ## Collision topology selection
