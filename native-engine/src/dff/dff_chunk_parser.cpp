@@ -455,7 +455,14 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                    "BinMesh header is invalid or exceeds configured limits.");
         }
         geometry.bin_mesh_face_type = face_type;
-        geometry.bin_mesh_indices_present = mesh_cursor.position != mesh_cursor.end;
+        std::size_t minimum_split_headers = 0U;
+        if (!checked_product(split_count, 8U, minimum_split_headers) ||
+            !mesh_cursor.can_read(minimum_split_headers)) {
+            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
+                                   "BinMesh split headers exceed plugin bounds.");
+        }
+        geometry.bin_mesh_indices_present =
+            (mesh_cursor.end - mesh_cursor.position) > minimum_split_headers;
         const std::size_t index_width = geometry.native_geometry ? 2U : 4U;
         geometry.bin_mesh_splits.reserve(split_count);
         std::size_t declared_indices = 0U;
@@ -511,6 +518,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         if (declared_indices != total_indices) {
             return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
                                    "BinMesh totalIndices does not match the sum of split counts.");
+        }
+        if (!geometry.bin_mesh_indices_present && total_indices != 0U) {
+            return geometry_failure(ParseError::MissingBinMeshData, mesh_cursor.position,
+                                   "BinMesh declares indices but the plugin contains only split headers.");
         }
         if (mesh_cursor.position != mesh_cursor.end) {
             return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
