@@ -49,10 +49,11 @@ The current decoder supports non-native RenderWare Geometry STRUCT payloads:
 - Decodes prelight RGBA bytes, UV pairs, RenderWare triangle records (`vertex2`, `vertex1`, `material`, `vertex3`), morph-target bounding spheres, position arrays, and normal arrays.
 - Converts STRUCT triangle vertex ordering into a consistent `(vertex1, vertex2, vertex3)` representation while retaining the material index.
 - Decodes the BinMesh plugin header, per-split index count and material index, and each split's index array in the on-disk interleaved order.
-- Supports 32-bit non-native BinMesh indices, validates every index against `vertexCount`, preserves split/material boundaries, and expands triangle-list or triangle-strip splits into explicit triangles. Degenerate strip triangles are skipped.
+- Supports 32-bit non-native BinMesh indices and 16-bit native BinMesh index arrays when those arrays are present, validates every decoded index against `vertexCount`, preserves split/material boundaries and declared split counts, and expands triangle-list or triangle-strip splits into explicit triangles. Degenerate strip triangles are skipped.
+- For native geometry with omitted BinMesh index arrays, retains split counts/material IDs but reports the native vertex payload as unsupported. When native BinMesh indices are present, those indices are decoded before returning the explicit unsupported-native-vertex status.
 - Rejects malformed lengths, unsupported face types, count mismatches, non-finite floats, and resource-limit violations.
 
-Native geometry is explicitly rejected with `UnsupportedNativeGeometry`; the current decoder does not pretend that OGL, PS2, or Xbox payloads are standard vertex arrays. The 16-bit native BinMesh index path is represented in the code but is not yet claimed as supported because native geometry decoding remains outside this stage.
+Native geometry is explicitly rejected with `UnsupportedNativeGeometry`; the current decoder does not pretend that OGL, PS2, or Xbox payloads are standard vertex arrays. The 16-bit native BinMesh index path is covered by a synthetic CTest fixture; this does not establish that all GTA SA platform-native vertex payloads are supported.
 
 ## Explicit non-claims
 
