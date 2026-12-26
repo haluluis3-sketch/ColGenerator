@@ -218,6 +218,10 @@ class ReleaseGateTests(unittest.TestCase):
         android["fixture"]["sha256"] = ""
         host["stages"]["dff_intake"]["status"] = "BLOCKED"
         android["stages"]["dff_intake"] = {"status": "BLOCKED"}
+        host["stages"]["provenance"] = {"status": "NOT_VERIFIED"}
+        android["stages"]["provenance"] = {"status": "NOT_VERIFIED"}
+        host.pop("provenance", None)
+        android.pop("provenance", None)
         self.write_reports(host, android)
         self.assertEqual(0, self.run_merge())
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
@@ -294,6 +298,8 @@ class ReleaseGateTests(unittest.TestCase):
         for report in (host, android):
             report["fixture"]["sha256"] = ""
             report["stages"]["dff_intake"] = {"status": "BLOCKED"}
+            report["stages"]["provenance"] = {"status": "NOT_VERIFIED"}
+            report.pop("provenance", None)
         self.write_reports(host, android)
         self.assertEqual(0, self.run_merge())
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
@@ -311,8 +317,10 @@ class ReleaseGateTests(unittest.TestCase):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
         host["provenance"] = {
             "processing_config_sha256": "a" * 64,
-            "fixture_sha256": "b" * 64,
-            "col3_sha256": "c" * 64,
+            "fixture_sha256": "a" * 64,
+            "col3_sha256": "b" * 64,
+            "cpp_commit": "deadbeef",
+            "execution_id": "execution-001",
             "rwfury_version": "0.6.1",
             "rwfury_source_revision": "24d7460bf3ff1f8171d45e086774aba596fd3bed",
         }
