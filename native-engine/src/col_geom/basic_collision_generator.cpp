@@ -189,7 +189,9 @@ ShapeMetrics measure_component(const CanonicalGeometry& g,
     // walkable/blocked volume. Prove convexity by checking every source vertex
     // against every oriented face half-space. If the test would be too costly,
     // conservatively leave the component on the exact triangle-mesh path.
-    if (m.closed && !component.triangles.empty()) {
+    constexpr std::size_t kMaxConvexityTriangles = 1'000'000U;
+    if (m.closed && !component.triangles.empty() &&
+        component.triangles.size() <= kMaxConvexityTriangles) {
         std::vector<std::uint32_t> component_vertices;
         component_vertices.reserve(component.triangles.size() * 3U);
         for (const auto triangle_index : component.triangles) {
