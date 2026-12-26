@@ -12,7 +12,8 @@
 namespace colgen::geom {
 
 struct ReconstructionConfig {
-    double duplicate_vertex_epsilon = 1e-6;
+    // Zero means exact-position welding only; approximate welding is explicit opt-in.
+    double duplicate_vertex_epsilon = 0.0;
     double zero_area_epsilon = 1e-12;
     double planar_normal_dot_threshold = 0.995;
     double horizontal_normal_z_min = 0.95;
@@ -36,6 +37,7 @@ struct GeometryReconstructionResult {
     std::uint32_t zero_area_triangle_count = 0;
     std::uint32_t invalid_index_triangle_count = 0;
     std::uint32_t duplicate_vertex_count = 0;
+    std::uint32_t seam_protected_vertex_count = 0;
     std::uint32_t boundary_edge_count = 0;
     std::uint32_t non_manifold_edge_count = 0;
     std::uint32_t inverted_normal_triangle_count = 0;
