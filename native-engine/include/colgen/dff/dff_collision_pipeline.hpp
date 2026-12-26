@@ -22,6 +22,8 @@ struct DffCollisionPipelineResult {
     std::uint32_t validation_level = 0;
     std::uint32_t validation_status = 0;
     ObjectCategory object_category = ObjectCategory::Unknown;
+    std::string processing_config_json;
+    std::string processing_config_sha256;
     std::vector<std::uint8_t> col_bytes;
 };
 

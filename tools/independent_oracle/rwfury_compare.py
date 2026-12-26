@@ -176,6 +176,7 @@ def combine_diagnostics(
 
 def compute_execution_identity(
     schema: str, fixture_sha256: str, col3_sha256: str, cpp_commit: str,
+    processing_config_sha256: str,
 ) -> str:
     identity = {
         "schema": schema,
@@ -184,6 +185,7 @@ def compute_execution_identity(
         "cpp_commit": cpp_commit,
         "rwfury_version": RW_FURY_VERSION,
         "rwfury_source_revision": RW_FURY_SOURCE_REVISION,
+        "processing_config_sha256": processing_config_sha256,
     }
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -549,8 +551,20 @@ def main() -> int:
     source_sha = hashlib.sha256(dff_bytes).hexdigest()
     col3_sha = hashlib.sha256(col3_bytes).hexdigest()
     cpp_commit = str(report.get("engine", {}).get("commit", ""))
+    processing_config = report.get("processing_config", {})
+    processing_config_json = processing_config.get("canonical_json") if isinstance(processing_config, dict) else None
+    processing_config_sha256 = processing_config.get("sha256") if isinstance(processing_config, dict) else None
+    provenance_status = "NOT_VERIFIED"
+    if isinstance(processing_config_json, str) and isinstance(processing_config_sha256, str):
+        try:
+            json.loads(processing_config_json)
+            actual_config_sha256 = hashlib.sha256(processing_config_json.encode("utf-8")).hexdigest()
+            provenance_status = "PASS" if actual_config_sha256 == processing_config_sha256 else "FAIL"
+        except (TypeError, ValueError):
+            provenance_status = "FAIL"
     execution_id = compute_execution_identity(
-        VERIFICATION_CONTRACT["schema"], source_sha, col3_sha, cpp_commit
+        VERIFICATION_CONTRACT["schema"], source_sha, col3_sha, cpp_commit,
+        processing_config_sha256 if provenance_status == "PASS" else "",
     )
     report["contract_version"] = VERIFICATION_CONTRACT["contract_version"]
     report["execution_id"] = execution_id
@@ -568,8 +582,8 @@ def main() -> int:
         "rwfury_source_revision": RW_FURY_SOURCE_REVISION,
         "host_platform": platform.system(),
         "host_architecture": platform.machine(),
-        "processing_config_sha256": None,
-        "processing_config_status": "UNAVAILABLE",
+        "processing_config_sha256": processing_config_sha256,
+        "processing_config_status": provenance_status,
     }
 
     identity_diff = Differential()
@@ -653,10 +667,21 @@ def main() -> int:
         "independent_dff": dff_diff.numerical_statistics,
         "independent_col3": col_diff.numerical_statistics,
     }
+    if provenance_status == "FAIL":
+        identity_diff.mismatch(
+            "DIFF_PROCESSING_CONFIG_IDENTITY", "$.processing_config.sha256",
+            processing_config_sha256, "SHA-256 of canonical processing configuration",
+            "Processing configuration JSON and SHA-256 do not match.",
+        )
     report["stages"]["provenance"] = {
-        "status": "NOT_VERIFIED",
+        "status": provenance_status,
         "execution_id": execution_id,
-        "message": "Processing configuration SHA-256 is not emitted by the C++ pipeline yet.",
+        "processing_config_sha256": processing_config_sha256,
+        "message": (
+            "Processing configuration JSON and SHA-256 were verified."
+            if provenance_status == "PASS"
+            else "Processing configuration evidence is missing or invalid."
+        ),
     }
     statuses = [report.get("stages", {}).get(name, {}).get("status", "NOT_RUN")
                 for name in REQUIRED_STAGES]

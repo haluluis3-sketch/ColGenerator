@@ -75,6 +75,15 @@ class FloatComparisonTests(unittest.TestCase):
         diff.raw_float32_bits("$.frame", [negative_zero], [0.0])
         self.assertEqual("MISMATCH", diff.field_coverage[-1]["status"])
 
+    def test_processing_config_identity_is_deterministic(self):
+        config = {"a": 1, "b": 2}
+        canonical = json.dumps(config, sort_keys=True, separators=(",", ":"))
+        digest = __import__("hashlib").sha256(canonical.encode("utf-8")).hexdigest()
+        first = compare.compute_execution_identity("schema", "a" * 64, "b" * 64, "commit", digest)
+        second = compare.compute_execution_identity("schema", "a" * 64, "b" * 64, "commit", digest)
+        self.assertEqual(first, second)
+        self.assertNotEqual(first, compare.compute_execution_identity("schema", "a" * 64, "b" * 64, "commit", "0" * 64))
+
     def test_nan_payload_identity_is_not_claimed(self):
         diff = compare.Differential()
         diff.raw_float32_bits("$.frame", [0x7FC00001], [float("nan")])

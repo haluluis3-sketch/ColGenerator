@@ -4,6 +4,7 @@
 #include "colgen/dff/dff_chunk_parser.hpp"
 #include "colgen/dff/dff_geometry_intake.hpp"
 #include "colgen/geometry_reconstruction.hpp"
+#include "colgen/geometry_lifecycle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -407,6 +409,41 @@ DffCollisionPipelineResult generate_col_from_dff(
     config.allow_experimental_col4 = false;
     config.surface_classification = surface_classification;
 
+    auto canonical_overrides = config.surface_classification.material_overrides;
+    std::sort(canonical_overrides.begin(), canonical_overrides.end(),
+        [](const auto& left, const auto& right) {
+            return left.renderware_material_index < right.renderware_material_index;
+        });
+    std::ostringstream config_json_stream;
+    config_json_stream.imbue(std::locale::classic());
+    config_json_stream << std::setprecision(17)
+        << "{"
+        << "\"allow_box_primitives\":" << (config.allow_box_primitives ? "true" : "false") << ','
+        << "\"allow_experimental_col4\":" << (config.allow_experimental_col4 ? "true" : "false") << ','
+        << "\"allow_mesh_faces\":" << (config.allow_mesh_faces ? "true" : "false") << ','
+        << "\"allow_sphere_primitives\":" << (config.allow_sphere_primitives ? "true" : "false") << ','
+        << "\"box_volume_fill_min\":" << config.box_volume_fill_min << ','
+        << "\"default_surface\":" << static_cast<unsigned int>(config.surface_classification.default_surface) << ','
+        << "\"max_quantization_error_eq\":" << config.max_quantization_error_eq << ','
+        << "\"model_id\":" << config.model_id << ','
+        << "\"object_category\":" << static_cast<unsigned int>(config.surface_classification.object_category) << ','
+        << "\"overrides\":[";
+    for (std::size_t i = 0; i < canonical_overrides.size(); ++i) {
+        if (i) config_json_stream << ',';
+        config_json_stream << "{\"physical_surface\":"
+            << static_cast<unsigned int>(canonical_overrides[i].physical_surface)
+            << ",\"renderware_material_index\":"
+            << canonical_overrides[i].renderware_material_index << '}';
+    }
+    config_json_stream << "],"
+        << "\"sphere_aspect_ratio_max\":" << config.sphere_aspect_ratio_max << ','
+        << "\"target_format\":" << static_cast<unsigned int>(config.target_format)
+        << '}';
+    const std::string processing_config_json = config_json_stream.str();
+    const std::string processing_config_sha256 = colgen::geometry::compute_sha256_hex(
+        reinterpret_cast<const std::uint8_t*>(processing_config_json.data()),
+        processing_config_json.size());
+
     const auto generated = colgen::col_geom::generate_basic_collision(
         reconstruction.geometry, config);
     if (!generated.ok || !generated.serialized.ok || generated.serialized.bytes.empty()) {
@@ -431,6 +468,8 @@ DffCollisionPipelineResult generate_col_from_dff(
     result.validation_level = static_cast<std::uint32_t>(generated.diagnostics.level);
     result.validation_status = static_cast<std::uint32_t>(generated.diagnostics.status);
     result.object_category = surface_classification.object_category;
+    result.processing_config_json = processing_config_json;
+    result.processing_config_sha256 = processing_config_sha256;
     result.col_bytes = generated.serialized.bytes;
     return result;
 }

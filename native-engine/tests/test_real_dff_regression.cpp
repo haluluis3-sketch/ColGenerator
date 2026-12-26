@@ -51,7 +51,9 @@ void emit_report(const std::string& status, const std::string& message,
                  std::uint32_t geometries, std::uint32_t atomics,
                  std::size_t vertices, std::size_t triangles,
                  std::size_t splits, std::uint32_t generated_faces,
-                 const std::string& col_sha, std::size_t readback_faces) {
+                 const std::string& col_sha, std::size_t readback_faces,
+                 const std::string& processing_config_json = {},
+                 const std::string& processing_config_sha256 = {}) {
     std::ostringstream out;
     out << "{\n"
         << "  \"schema\": \"colgen.verification.v1\",\n"
@@ -62,6 +64,9 @@ void emit_report(const std::string& status, const std::string& message,
         << "  \"engine\": {\"language\": \"C++20\", \"commit\": \""
         << json_escape(std::getenv("GITHUB_SHA") ? std::getenv("GITHUB_SHA") : "local")
         << "\"},\n"
+        << "  \"processing_config\": {\"canonical_json\": \""
+        << json_escape(processing_config_json) << "\", \"sha256\": \""
+        << processing_config_sha256 << "\"},\n"
         << "  \"stages\": {\n"
         << "    \"dff_intake\": {\"status\": \"" << status
         << "\", \"geometries\": " << geometries
@@ -284,6 +289,7 @@ int main() {
                 source_sha, bytes.size(), intake.geometry_count, intake.atomic_count,
                 geometry.vertices.size(), geometry.source_bin_mesh_triangles.size(),
                 geometry.bin_mesh_splits.size(), generated.generated_faces, col_sha,
-                readback.model.faces.size());
+                readback.model.faces.size(), generated.processing_config_json,
+                generated.processing_config_sha256);
     return EXIT_SUCCESS;
 }
