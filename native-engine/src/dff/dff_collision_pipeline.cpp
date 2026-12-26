@@ -111,6 +111,34 @@ bool finite(const colgen::Vec3d& v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
+colgen::Vec3d apply_normal(const Transform& transform, const colgen::Vec3d& normal) {
+    // Inverse-transpose of the linear transform, followed by normalization.
+    const double det = determinant(transform);
+    if (!std::isfinite(det) || std::fabs(det) <= 1e-12) return {};
+    const auto& m = transform.basis;
+    const double inv_det = 1.0 / det;
+    const double inv[3][3] = {
+        {(m[1][1]*m[2][2]-m[1][2]*m[2][1])*inv_det,
+         (m[0][2]*m[2][1]-m[0][1]*m[2][2])*inv_det,
+         (m[0][1]*m[1][2]-m[0][2]*m[1][1])*inv_det},
+        {(m[1][2]*m[2][0]-m[1][0]*m[2][2])*inv_det,
+         (m[0][0]*m[2][2]-m[0][2]*m[2][0])*inv_det,
+         (m[0][2]*m[1][0]-m[0][0]*m[1][2])*inv_det},
+        {(m[1][0]*m[2][1]-m[1][1]*m[2][0])*inv_det,
+         (m[0][1]*m[2][0]-m[0][0]*m[2][1])*inv_det,
+         (m[0][0]*m[1][1]-m[0][1]*m[1][0])*inv_det}
+    };
+    const colgen::Vec3d transformed{
+        inv[0][0]*normal.x + inv[1][0]*normal.y + inv[2][0]*normal.z,
+        inv[0][1]*normal.x + inv[1][1]*normal.y + inv[2][1]*normal.z,
+        inv[0][2]*normal.x + inv[1][2]*normal.y + inv[2][2]*normal.z
+    };
+    const double magnitude = std::sqrt(
+        transformed.x*transformed.x + transformed.y*transformed.y + transformed.z*transformed.z);
+    if (!std::isfinite(magnitude) || magnitude <= 1e-15) return {};
+    return {transformed.x/magnitude, transformed.y/magnitude, transformed.z/magnitude};
+}
+
 std::string non_finite_frame_message(std::size_t index, const colgen::FrameNode& frame) {
     static constexpr const char* component_names[] = {
         "right.x", "right.y", "right.z",
@@ -216,6 +244,33 @@ DffCollisionPipelineResult generate_col_from_dff(
         "Only explicit per-material overrides are applied; object category is descriptive metadata and does not infer a surface. "
         "Unmapped faces use the configured explicit fallback surface.";
 
+    const bool all_geometries_have_normals = std::all_of(
+        source_geometry.geometries.begin(), source_geometry.geometries.end(),
+        [](const colgen::GeometryRef& ref) { return ref.has_normals; });
+    const bool no_geometries_have_normals = std::none_of(
+        source_geometry.geometries.begin(), source_geometry.geometries.end(),
+        [](const colgen::GeometryRef& ref) { return ref.has_normals; });
+    if (!all_geometries_have_normals && !no_geometries_have_normals) {
+        return failure("DFF Geometries have mixed normal-presence layouts; safe canonical projection is not available.");
+    }
+    const std::uint8_t uv_set_count = source_geometry.geometries.empty()
+        ? 0U : source_geometry.geometries.front().uv_set_count;
+    const bool uniform_uv_layout = std::all_of(
+        source_geometry.geometries.begin(), source_geometry.geometries.end(),
+        [uv_set_count](const colgen::GeometryRef& ref) { return ref.uv_set_count == uv_set_count; });
+    if (!uniform_uv_layout) {
+        return failure("DFF Geometries have different UV-set counts; refusing to discard UV seam metadata during welding.");
+    }
+    const bool all_geometries_have_colors = std::all_of(
+        source_geometry.geometries.begin(), source_geometry.geometries.end(),
+        [](const colgen::GeometryRef& ref) { return ref.has_vertex_colors; });
+    const bool no_geometries_have_colors = std::none_of(
+        source_geometry.geometries.begin(), source_geometry.geometries.end(),
+        [](const colgen::GeometryRef& ref) { return ref.has_vertex_colors; });
+    if (!all_geometries_have_colors && !no_geometries_have_colors) {
+        return failure("DFF Geometries have mixed prelight-color layouts; refusing to discard color seam metadata during welding.");
+    }
+    canonical.uv_sets.resize(uv_set_count);
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
     for (std::size_t atomic_index = 0; atomic_index < atomics.size(); ++atomic_index) {
@@ -252,11 +307,42 @@ DffCollisionPipelineResult generate_col_from_dff(
         const std::uint32_t vertex_base = static_cast<std::uint32_t>(canonical.vertices.size());
         const Transform& transform = world[atomic_frame_index];
         const bool mirrored = determinant(transform) < 0.0;
+        if (source_ref.first_uv_set > source_geometry.uv_sets.size() ||
+            source_ref.uv_set_count > source_geometry.uv_sets.size() - source_ref.first_uv_set) {
+            return failure("GeometryRef UV-set range is outside immutable SourceGeometry arrays.");
+        }
+        if (source_ref.has_vertex_colors &&
+            (source_ref.first_color_byte > source_geometry.vertex_colors_rgba.size() ||
+             source_ref.color_byte_count > source_geometry.vertex_colors_rgba.size() - source_ref.first_color_byte ||
+             source_ref.color_byte_count != source_vertex_count * 4U)) {
+            return failure("GeometryRef prelight-color range is outside immutable SourceGeometry arrays.");
+        }
+        for (std::size_t set_index = 0; set_index < source_ref.uv_set_count; ++set_index) {
+            const auto& source_uv = source_geometry.uv_sets[source_ref.first_uv_set + set_index];
+            if (source_uv.size() != source_vertex_count * 2U) {
+                return failure("DFF UV set length does not match its Geometry vertex count.");
+            }
+            auto& destination_uv = canonical.uv_sets[set_index];
+            destination_uv.insert(destination_uv.end(), source_uv.begin(), source_uv.end());
+        }
         for (std::size_t vertex_index = 0; vertex_index < source_vertex_count; ++vertex_index) {
             const colgen::Vec3d transformed = apply(
                 transform, source_geometry.vertices[source_ref.first_vertex + vertex_index]);
             if (!finite(transformed)) return failure("Transform menghasilkan koordinat vertex non-finite.");
             canonical.vertices.push_back(transformed);
+            if (all_geometries_have_normals) {
+                const auto transformed_normal = apply_normal(
+                    transform, source_geometry.normals[source_ref.first_vertex + vertex_index]);
+                if (!finite(transformed_normal)) return failure("Normal transform menghasilkan nilai non-finite.");
+                canonical.normals.push_back(transformed_normal);
+            }
+            if (all_geometries_have_colors) {
+                const std::size_t color_offset = source_ref.first_color_byte + vertex_index * 4U;
+                for (std::size_t channel = 0; channel < 4U; ++channel) {
+                    canonical.vertex_colors_rgba.push_back(
+                        source_geometry.vertex_colors_rgba[color_offset + channel]);
+                }
+            }
         }
 
         for (std::size_t triangle_index = 0; triangle_index < source_triangle_count; ++triangle_index) {
