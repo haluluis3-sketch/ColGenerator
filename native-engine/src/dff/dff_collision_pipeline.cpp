@@ -55,8 +55,6 @@ std::string diagnostic_failure_message(const colgen::DiagnosticLog& diagnostics,
     return message.str();
 }
 
-constexpr std::uint8_t kDefaultGtaSurfaceMaterial = 0U;
-
 colgen::Vec3d apply(const Transform& transform, const colgen::Vec3d& point) {
     return {
         transform.basis[0][0] * point.x + transform.basis[0][1] * point.y +
@@ -163,7 +161,8 @@ bool build_world_transform(std::size_t index, const std::vector<colgen::FrameNod
 DffCollisionPipelineResult generate_col_from_dff(
     std::span<const std::uint8_t> bytes,
     const std::string& model_name,
-    std::uint16_t model_id) {
+    std::uint16_t model_id,
+    const colgen::SurfaceClassificationConfig& surface_classification) {
     if (model_name.empty()) return failure("Nama model tidak boleh kosong.");
     const DffGeometryIntakeResult intake = intake_dff_geometry(bytes, model_name);
     if (!intake.ok || intake.source == nullptr) {
@@ -212,8 +211,9 @@ DffCollisionPipelineResult generate_col_from_dff(
     canonical.traceability = source_geometry.traceability;
     canonical.traceability.decision_note =
         "M1 immutable DFF SourceGeometry intake; Atomic FrameList world transforms applied once during collision preparation. "
-        "RenderWare material slots/definitions remain source provenance only; GTA physical surface classification is not implemented. "
-        "Explicit fallback surface ID 0 (Default) is used for generated faces.";
+        "RenderWare material identity is retained separately from GTA physical surface IDs. "
+        "Only explicit per-material overrides are applied; object category is descriptive metadata and does not infer a surface. "
+        "Unmapped faces use the configured explicit fallback surface.";
 
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
@@ -279,10 +279,9 @@ DffCollisionPipelineResult generate_col_from_dff(
             std::uint32_t i2 = vertex_base + (source.i2 - source_ref.first_vertex);
             if (mirrored) std::swap(i1, i2);
             canonical.triangles.push_back({i0, i1, i2});
-            // A RenderWare material ordinal is not a GTA eSurfaceType ID.
-            // Until an explicit source-to-physical-surface classifier exists,
-            // emit the documented "Default" surface rather than guessing.
-            canonical.triangle_material_indices.push_back(kDefaultGtaSurfaceMaterial);
+            // Preserve the source-wide RenderWare material identity. The collision
+            // generator resolves it through explicit user overrides, never by ordinal.
+            canonical.triangle_material_indices.push_back(source_material_identity);
             canonical.triangle_component_ids.push_back(static_cast<std::uint32_t>(atomic_index));
         }
         expanded_vertices += source_vertex_count;
@@ -314,6 +313,7 @@ DffCollisionPipelineResult generate_col_from_dff(
     config.allow_sphere_primitives = true;
     config.allow_mesh_faces = true;
     config.allow_experimental_col4 = false;
+    config.surface_classification = surface_classification;
 
     const auto generated = colgen::col_geom::generate_basic_collision(
         reconstruction.geometry, config);
