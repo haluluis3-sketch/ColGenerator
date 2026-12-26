@@ -3,7 +3,7 @@ name: DFF parser validation
 on:
   push:
     branches:
-      - feature/dff-rwparser-foundation
+      - feature/dff-rwparser-foundation\n      - feature/android-dff-workflow
   pull_request:
     branches:
       - m1/jni-arm64-verification
@@ -25,7 +25,7 @@ jobs:
           curl --fail --location --retry 3 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/feature/dff-rwparser-foundation" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/feature/android-dff-workflow" \
             --output "${RUNNER_TEMP}/colgen-source.zip"
           unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
           archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
