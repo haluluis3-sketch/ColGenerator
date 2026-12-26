@@ -34,6 +34,16 @@ struct QuantizationReport {
     double max_error_eq=0.0, allowed_error_eq=0.02;
     std::size_t overflow_vertex_count=0;
 };
+struct FaceQuantizationReport {
+    bool topology_preserved=false;
+    std::size_t source_degenerate_face_count=0;
+    std::size_t quantized_degenerate_face_count=0;
+    std::size_t flipped_face_count=0;
+    std::size_t invalid_face_count=0;
+    double minimum_quantized_area=0.0;
+    double maximum_normal_deviation_degrees=0.0;
+};
+
 struct ColWriteConfig {
     ColTargetFormat target_format=ColTargetFormat::Col3;
     double max_quantization_error_eq=0.02;
@@ -44,6 +54,8 @@ struct ColWriteResult {
     bool ok=false;
     std::vector<std::uint8_t> bytes;
     QuantizationReport quantization{};
+    FaceQuantizationReport face_quantization{};
+    FaceQuantizationReport shadow_face_quantization{};
     DiagnosticLog diagnostics{};
 };
 struct ColReadResult {
@@ -52,6 +64,8 @@ struct ColReadResult {
     DiagnosticLog diagnostics{};
 };
 QuantizationReport evaluate_vertex_quantization(const std::vector<Vec3d>& vertices,double allowed_error_eq);
+FaceQuantizationReport evaluate_face_quantization(
+    const std::vector<Vec3d>& vertices, const std::vector<ColFace>& faces);
 ColWriteResult write_col_model(const ColModel& model,const ColWriteConfig& config={});
 ColReadResult read_col_buffer(const std::uint8_t* data,std::size_t size);
 } // namespace colgen::col
