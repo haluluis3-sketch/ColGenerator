@@ -17,6 +17,7 @@ struct FrameNode {
     Mat4d local_transform{};
     Mat4d world_transform{};
     bool negative_determinant = false;
+    std::uint32_t source_flags = 0;
 };
 
 struct GeometryRef {
@@ -30,6 +31,17 @@ struct GeometryRef {
     std::uint32_t first_uv_set = 0;
     std::uint32_t first_color_byte = 0;
     std::uint32_t color_byte_count = 0;
+    std::uint32_t first_material = 0;
+    std::uint32_t material_count = 0;
+    std::uint32_t first_material_slot = 0;
+    std::uint32_t material_slot_count = 0;
+    std::uint32_t first_struct_triangle = 0;
+    std::uint32_t struct_triangle_count = 0;
+    std::uint32_t first_bin_mesh_triangle = 0;
+    std::uint32_t bin_mesh_triangle_count = 0;
+    std::uint32_t first_bin_mesh_split = 0;
+    std::uint32_t bin_mesh_split_count = 0;
+    std::uint32_t bin_mesh_face_type = 0;
     std::array<double, 4> morph_target_sphere{};
     bool has_normals = false;
     std::uint8_t uv_set_count = 0;
@@ -40,12 +52,40 @@ struct AtomicRef {
     std::uint32_t atomic_index = 0;
     std::int32_t frame_id = -1;
     std::uint32_t geometry_index = 0;
+    std::uint32_t source_flags = 0;
 };
 
 struct MaterialRef {
     std::uint32_t material_index = 0;
+    std::uint32_t source_geometry_index = 0;
+    std::uint32_t source_definition_index = 0;
+    std::uint32_t renderware_flags = 0;
+    std::array<std::uint8_t, 4> color_rgba{};
+    bool textured = false;
+    float ambient = 0.0F;
+    float specular = 0.0F;
+    float diffuse = 0.0F;
     std::string texture_name;
     bool has_alpha = false;
+};
+
+struct SourceTriangleRef {
+    std::uint32_t geometry_index = 0;
+    std::uint32_t vertex0 = 0;
+    std::uint32_t vertex1 = 0;
+    std::uint32_t vertex2 = 0;
+    std::uint32_t material_slot = 0;
+    std::uint32_t material_definition = 0;
+};
+
+struct BinMeshSplitRef {
+    std::uint32_t geometry_index = 0;
+    std::uint32_t material_slot = 0;
+    std::uint32_t material_definition = 0;
+    std::uint32_t face_type = 0;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::uint32_t declared_index_count = 0;
 };
 
 struct ProtectedOpening {
@@ -85,11 +125,17 @@ struct CanonicalGeometry {
     std::vector<TriangleIndices> triangles;
     std::vector<std::uint32_t> triangle_material_indices;
     std::vector<std::uint32_t> triangle_component_ids;
+    std::vector<std::uint32_t> triangle_material_slots;
+    std::vector<SourceTriangleRef> source_struct_triangles;
+    std::vector<SourceTriangleRef> source_bin_mesh_triangles;
+    std::vector<std::uint32_t> bin_mesh_indices;
 
     std::vector<FrameNode> frames;
     std::vector<GeometryRef> geometries;
     std::vector<AtomicRef> atomics;
     std::vector<MaterialRef> materials;
+    std::vector<std::uint32_t> material_slot_to_definition;
+    std::vector<BinMeshSplitRef> bin_mesh_splits;
 
     Aabb3d bounds_aabb{};
     BoundingSphere3d bounds_sphere{};
