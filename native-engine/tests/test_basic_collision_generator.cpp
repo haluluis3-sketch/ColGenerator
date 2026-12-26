@@ -154,6 +154,16 @@ void test_mixed_component_surfaces_fall_back_to_faces() {
 void test_sphere_primitive_roundtrip() {
     const auto g = reconstruct(make_sphere());
     const auto out = colgen::col_geom::generate_basic_collision(g);
+    if (!out.ok) {
+        for (const auto& error : out.diagnostics.errors) {
+            std::cerr << "SPHERE DIAG: " << error.error_id << " | "
+                      << error.message << " | " << error.technical_cause << '\\n';
+        }
+        std::cerr << "SPHERE METRICS: components=" << g.topology.connected_component_count
+                  << " triangles=" << g.triangles.size()
+                  << " material_metadata=" << g.triangle_material_indices.size()
+                  << " component_metadata=" << g.triangle_component_ids.size() << '\\n';
+    }
     assert(out.ok);
     assert(out.generated_spheres == 1u);
     assert(out.generated_boxes == 0u);
