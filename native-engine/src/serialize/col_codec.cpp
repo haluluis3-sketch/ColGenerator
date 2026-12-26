@@ -102,6 +102,70 @@ QuantizationReport evaluate_vertex_quantization(const std::vector<Vec3d>& vs,dou
  r.within_tolerance=r.within_range&&r.max_error_eq<=r.allowed_error_eq;return r;
 }
 
+FaceQuantizationReport evaluate_face_quantization(
+    const std::vector<Vec3d>& vertices, const std::vector<ColFace>& faces) {
+ FaceQuantizationReport report{};
+ report.topology_preserved=true;
+ double minimum_area=std::numeric_limits<double>::infinity();
+ constexpr double kDegenerateNormalLength=1e-10;
+ constexpr double kRadiansToDegrees=57.2957795130823208768;
+ const auto subtract=[](const Vec3d& a,const Vec3d& b) {
+  return Vec3d{a.x-b.x,a.y-b.y,a.z-b.z};
+ };
+ const auto cross=[](const Vec3d& a,const Vec3d& b) {
+  return Vec3d{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+ };
+ const auto dot=[](const Vec3d& a,const Vec3d& b) {
+  return a.x*b.x+a.y*b.y+a.z*b.z;
+ };
+ const auto length=[](const Vec3d& v) {
+  return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+ };
+ for(const auto& face:faces) {
+  if(face.a>=vertices.size()||face.b>=vertices.size()||face.c>=vertices.size()) {
+   ++report.invalid_face_count;
+   continue;
+  }
+  const Vec3d& a=vertices[face.a];
+  const Vec3d& b=vertices[face.b];
+  const Vec3d& c=vertices[face.c];
+  std::int16_t ax=0,ay=0,az=0,bx=0,by=0,bz=0,cx=0,cy=0,cz=0;
+  if(!encode(a.x,ax)||!encode(a.y,ay)||!encode(a.z,az)||
+     !encode(b.x,bx)||!encode(b.y,by)||!encode(b.z,bz)||
+     !encode(c.x,cx)||!encode(c.y,cy)||!encode(c.z,cz)) {
+   ++report.invalid_face_count;
+   continue;
+  }
+  const Vec3d source_normal=cross(subtract(b,a),subtract(c,a));
+  const Vec3d qa{decode(ax),decode(ay),decode(az)};
+  const Vec3d qb{decode(bx),decode(by),decode(bz)};
+  const Vec3d qc{decode(cx),decode(cy),decode(cz)};
+  const Vec3d quantized_normal=cross(subtract(qb,qa),subtract(qc,qa));
+  const double source_length=length(source_normal);
+  const double quantized_length=length(quantized_normal);
+  if(!std::isfinite(source_length)||source_length<=kDegenerateNormalLength) {
+   ++report.source_degenerate_face_count;
+   continue;
+  }
+  if(!std::isfinite(quantized_length)||quantized_length<=kDegenerateNormalLength) {
+   ++report.quantized_degenerate_face_count;
+   continue;
+  }
+  minimum_area=std::min(minimum_area,quantized_length*0.5);
+  const double cosine=std::clamp(
+      dot(source_normal,quantized_normal)/(source_length*quantized_length),-1.0,1.0);
+  const double angle=std::acos(cosine)*kRadiansToDegrees;
+  report.maximum_normal_deviation_degrees=
+      std::max(report.maximum_normal_deviation_degrees,angle);
+  if(cosine<=0.0) ++report.flipped_face_count;
+ }
+ report.minimum_quantized_area=std::isfinite(minimum_area)?minimum_area:0.0;
+ report.topology_preserved=report.source_degenerate_face_count==0u&&
+     report.quantized_degenerate_face_count==0u&&report.flipped_face_count==0u&&
+     report.invalid_face_count==0u;
+ return report;
+}
+
 static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfig& c) {
  ColWriteResult r{};r.diagnostics.level=ValidationLevel::L1_BinaryIntegrity;r.diagnostics.status=ValidationStatus::Invalid;
  const bool c4=c.target_format==ColTargetFormat::Col4Experimental;
@@ -123,11 +187,30 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  for(const auto& b:m.boxes)if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z){error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;}
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
+ r.face_quantization=evaluate_face_quantization(m.vertices,m.faces);
+ if(!r.face_quantization.topology_preserved){
+  error(r.diagnostics,"ERR_COL_FACE_QUANTIZATION",
+      "Fixed-point COL quantization collapses, flips, or receives invalid source faces (source-degenerate="+
+      std::to_string(r.face_quantization.source_degenerate_face_count)+
+      ", quantized-degenerate="+std::to_string(r.face_quantization.quantized_degenerate_face_count)+
+      ", flipped="+std::to_string(r.face_quantization.flipped_face_count)+
+      ", invalid="+std::to_string(r.face_quantization.invalid_face_count)+").");
+  r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;
+ }
  if(c.target_format==ColTargetFormat::Col2&&(!m.shadow_vertices.empty()||!m.shadow_faces.empty())){error(r.diagnostics,"ERR_COL2_SHADOW","COL2 does not accept shadow mesh records.");return r;}
  if(m.shadow_vertices.empty()!=m.shadow_faces.empty()){error(r.diagnostics,"ERR_COL_SHADOW_EMPTY","Shadow vertices and shadow faces must either both be present or both be empty; the format table has no independent shadow-vertex count.");return r;}
  if(!m.shadow_vertices.empty()){
-  const auto q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
+  const q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
   if(!q.within_range||!q.within_tolerance){error(r.diagnostics,"ERR_COL_SHADOW_QUANT","Shadow vertex quantization failed.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
+  r.shadow_face_quantization=evaluate_face_quantization(m.shadow_vertices,m.shadow_faces);
+  if(!r.shadow_face_quantization.topology_preserved){
+   error(r.diagnostics,"ERR_COL_SHADOW_FACE_QUANTIZATION",
+       "Fixed-point COL shadow quantization collapses, flips, or receives invalid faces (quantized-degenerate="+
+       std::to_string(r.shadow_face_quantization.quantized_degenerate_face_count)+
+       ", flipped="+std::to_string(r.shadow_face_quantization.flipped_face_count)+
+       ", invalid="+std::to_string(r.shadow_face_quantization.invalid_face_count)+").");
+   r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;
+  }
  }
  const bool v3=c.target_format!=ColTargetFormat::Col2;
  const std::size_t table_bytes=v3?kCol3TableBytes:kCol2TableBytes;
