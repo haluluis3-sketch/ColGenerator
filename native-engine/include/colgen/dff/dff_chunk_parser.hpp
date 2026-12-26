@@ -17,7 +17,8 @@ enum class ParseError {
     TooManyChunks,
     NestingTooDeep,
     MissingClump,
-    MultipleClumps
+    MultipleClumps,
+    InvalidLimits
 };
 
 struct Chunk {
