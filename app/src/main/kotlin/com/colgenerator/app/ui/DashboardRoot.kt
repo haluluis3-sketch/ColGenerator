@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.colgenerator.app.ui.theme.ColPalette
+import com.colgenerator.nativebridge.DffCollisionResult
 
 data class SelectedSource(
     val displayName: String,
@@ -73,17 +75,23 @@ private data class ModuleInfo(
 )
 
 private val modules = listOf(
-    ModuleInfo("Geometry", "Source mesh inspection", "◇", "NOT CONNECTED"),
-    ModuleInfo("Structural Analysis", "Openings and negative-space", "⌁", "NOT CONNECTED"),
-    ModuleInfo("Collision Generator", "Primitive generation workflow", "▦", "NOT CONNECTED"),
-    ModuleInfo("Validation & Export", "Reports and COL output", "✓", "NOT CONNECTED")
+    ModuleInfo("Geometry", "DFF vertex and topology decoding", "◇", "IN PIPELINE"),
+    ModuleInfo("Structural Analysis", "Topology and negative-space checks", "⌁", "IN PIPELINE"),
+    ModuleInfo("Collision Generator", "COL3 collision generation", "▦", "IN PIPELINE"),
+    ModuleInfo("Validation & Export", "COL3 read-back and file export", "✓", "IN PIPELINE")
 )
 
 @Composable
 fun DashboardRoot(
     nativeStatus: NativeBridgeStatus,
     selectedSource: SelectedSource?,
-    onOpenSource: () -> Unit
+    isProcessing: Boolean,
+    processError: String?,
+    exportMessage: String?,
+    generationResult: DffCollisionResult?,
+    onOpenSource: () -> Unit,
+    onProcessSource: () -> Unit,
+    onExportCol: () -> Unit
 ) {
     var destinationName by rememberSaveable { mutableStateOf(AppDestination.HOME.name) }
     var workspaceStarted by rememberSaveable { mutableStateOf(false) }
@@ -136,7 +144,13 @@ fun DashboardRoot(
                     workspaceStarted = workspaceStarted,
                     onNewWorkspace = { workspaceStarted = true },
                     onOpenSource = onOpenSource,
-                    onModuleSelected = { selectedModule = it }
+                    onModuleSelected = { selectedModule = it },
+                    isProcessing = isProcessing,
+                    processError = processError,
+                    exportMessage = exportMessage,
+                    generationResult = generationResult,
+                    onProcessSource = onProcessSource,
+                    onExportCol = onExportCol
                 )
                 AppDestination.PROJECTS -> ProjectsScreen(
                     selectedSource = selectedSource,
@@ -158,7 +172,7 @@ fun DashboardRoot(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(module.description, color = ColPalette.TextSecondary)
                     Text(
-                        "The native capability is not exposed through the Android UI yet. No processing has been started.",
+                        "This module is part of the connected DFF workflow. Current processing supports non-native static RenderWare geometry; native OGL/PS2/Xbox payloads and skinned geometry are rejected.",
                         color = ColPalette.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -236,7 +250,13 @@ private fun HomeScreen(
     workspaceStarted: Boolean,
     onNewWorkspace: () -> Unit,
     onOpenSource: () -> Unit,
-    onModuleSelected: (ModuleInfo) -> Unit
+    onModuleSelected: (ModuleInfo) -> Unit,
+    isProcessing: Boolean,
+    processError: String?,
+    exportMessage: String?,
+    generationResult: DffCollisionResult?,
+    onProcessSource: () -> Unit,
+    onExportCol: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -277,7 +297,7 @@ private fun HomeScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    "Create a temporary workspace session or select a source file. Selecting a file does not import or parse it.",
+                    "Select a RenderWare DFF, inspect its decoded mesh, generate collision and export a validated COL3 file.",
                     color = ColPalette.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -307,6 +327,17 @@ private fun HomeScreen(
                 }
             }
         }
+
+        DffWorkflowCard(
+            selectedSource = selectedSource,
+            nativeStatus = nativeStatus,
+            isProcessing = isProcessing,
+            processError = processError,
+            exportMessage = exportMessage,
+            generationResult = generationResult,
+            onProcessSource = onProcessSource,
+            onExportCol = onExportCol
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeading("Core modules", "Available UI surfaces")
@@ -346,6 +377,159 @@ private fun HomeScreen(
 }
 
 @Composable
+
+@Composable
+private fun DffWorkflowCard(
+    selectedSource: SelectedSource?,
+    nativeStatus: NativeBridgeStatus,
+    isProcessing: Boolean,
+    processError: String?,
+    exportMessage: String?,
+    generationResult: DffCollisionResult?,
+    onProcessSource: () -> Unit,
+    onExportCol: () -> Unit
+) {
+    Surface(
+        color = ColPalette.Surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, ColPalette.Border)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Eyebrow("DFF → COL3 WORKFLOW")
+                StatusPill(
+                    label = when {
+                        isProcessing -> "PROCESSING"
+                        generationResult != null -> "GENERATED"
+                        nativeStatus.phase == NativeBridgePhase.LOADED -> "READY"
+                        else -> "OFFLINE"
+                    },
+                    color = when {
+                        isProcessing -> ColPalette.Warning
+                        generationResult != null -> ColPalette.Success
+                        nativeStatus.phase == NativeBridgePhase.LOADED -> ColPalette.Accent
+                        else -> ColPalette.Error
+                    }
+                )
+            }
+            Text("Generate collision from DFF", style = MaterialTheme.typography.titleLarge)
+            Text(
+                selectedSource?.displayName ?: "No DFF file selected",
+                color = if (selectedSource == null) ColPalette.Warning else ColPalette.TextPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "Supported path: non-native static Geometry STRUCT/BinMesh, MaterialList and Atomic frame transforms. Unsupported native geometry and Skin are rejected.",
+                color = ColPalette.TextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Button(
+                onClick = onProcessSource,
+                enabled = selectedSource != null && !isProcessing &&
+                    nativeStatus.phase == NativeBridgePhase.LOADED,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(11.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ColPalette.Accent,
+                    contentColor = ColPalette.Background
+                )
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = ColPalette.Background
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text("Processing DFF…")
+                } else {
+                    Text("Analyze & generate COL3")
+                }
+            }
+            if (processError != null) {
+                Text(processError, color = ColPalette.Error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (generationResult != null) {
+                DividerLine()
+                SectionHeading("Generation report", "Native pipeline result")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile("Vertices", generationResult.inputVertexCount.toString(), Modifier.weight(1f))
+                    MetricTile("Triangles", generationResult.inputTriangleCount.toString(), Modifier.weight(1f))
+                    MetricTile("Geometry", generationResult.geometryCount.toString(), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile("Spheres", generationResult.generatedSpheres.toString(), Modifier.weight(1f))
+                    MetricTile("Boxes", generationResult.generatedBoxes.toString(), Modifier.weight(1f))
+                    MetricTile("Faces", generationResult.generatedFaces.toString(), Modifier.weight(1f))
+                }
+                Text(
+                    "COL3 · \${generationResult.colBytes.size} bytes · L\${generationResult.validationLevelCode} · \${validationStatusLabel(generationResult.validationStatusCode)}",
+                    color = ColPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    "COL3 read-back passed. This is a file-integrity/geometry validation result, not GTA SA runtime verification.",
+                    color = ColPalette.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(
+                    onClick = onExportCol,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ColPalette.Success,
+                        contentColor = ColPalette.Background
+                    )
+                ) {
+                    Text("Export COL3")
+                }
+            }
+            if (exportMessage != null) {
+                Text(
+                    exportMessage,
+                    color = if (exportMessage.startsWith("COL3 berhasil")) ColPalette.Success else ColPalette.Warning,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = ColPalette.Elevated,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(label, color = ColPalette.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            Text(value, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+private fun validationStatusLabel(code: Int): String = when (code) {
+    0 -> "VALID"
+    1 -> "VALID WITH WARNINGS"
+    2 -> "INVALID"
+    3 -> "UNSUPPORTED"
+    4 -> "ENGINE VERIFIED"
+    else -> "UNKNOWN"
+}
+
 private fun ProjectsScreen(
     selectedSource: SelectedSource?,
     workspaceStarted: Boolean,
@@ -398,7 +582,7 @@ private fun ProjectsScreen(
             } else {
                 EmptyWorkspaceCard(
                     message = "No source selected",
-                    hint = "Choose a local file. The current app records the selection only; parsing is not connected yet."
+                    hint = "Choose a DFF, then return to Home to run the native processing pipeline."
                 )
             }
         }
@@ -447,8 +631,8 @@ private fun SettingsScreen(nativeStatus: NativeBridgeStatus) {
             SectionHeading("Runtime", "Reported by the application")
             NativeConnectionCard(nativeStatus)
             SettingRow("Project persistence", "Not implemented")
-            SettingRow("Source parsing", "Not connected")
-            SettingRow("Kotlin–JNI processing", "Not connected")
+            SettingRow("Source parsing", "Native DFF pipeline connected")
+            SettingRow("Kotlin–JNI processing", "DFF → COL3 connected")
         }
 
         Surface(
