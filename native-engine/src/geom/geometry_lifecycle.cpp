@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 #include <utility>
 
 namespace colgen::geometry {
@@ -269,6 +270,14 @@ private:
     std::size_t position_ = 0;
 };
 
+bool is_valid_sha256_hex(const std::string& digest) {
+    if (digest.size() != 64) return false;
+    for (const unsigned char ch : digest) {
+        if (!std::isxdigit(ch)) return false;
+    }
+    return true;
+}
+
 bool is_valid_parameters_object(const std::string& json) {
     return JsonParser(json).parse_root_object();
 }
@@ -293,7 +302,9 @@ std::string operation_id_for(const WorkingGeometry& working, const OperationReco
 }
 
 bool valid_provenance_chain(const WorkingGeometry& working) {
-    if (working.source_id.empty() || working.revision_id.empty() ||
+    if (static_cast<std::uint8_t>(working.coordinate_space) > static_cast<std::uint8_t>(CoordinateSpace::CollisionLocal) ||
+        static_cast<std::uint8_t>(working.transform_state) > static_cast<std::uint8_t>(TransformState::MirroredApplied) ||
+        working.source_id.empty() || working.revision_id.empty() ||
         working.content_fingerprint.empty() ||
         compute_geometry_fingerprint(working.geometry) != working.content_fingerprint) {
         return false;
@@ -313,7 +324,11 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
     for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
         const auto& record = working.operation_history[i];
         const auto sequence = static_cast<std::uint64_t>(i) + 1u;
-        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||
+        if (static_cast<std::uint8_t>(record.coordinate_space_before) > static_cast<std::uint8_t>(CoordinateSpace::CollisionLocal) ||
+            static_cast<std::uint8_t>(record.coordinate_space_after) > static_cast<std::uint8_t>(CoordinateSpace::CollisionLocal) ||
+            static_cast<std::uint8_t>(record.transform_state_before) > static_cast<std::uint8_t>(TransformState::MirroredApplied) ||
+            static_cast<std::uint8_t>(record.transform_state_after) > static_cast<std::uint8_t>(TransformState::MirroredApplied) ||
+            static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||
             static_cast<std::uint8_t>(record.validation_status) > static_cast<std::uint8_t>(ValidationStatus::EngineVerified) ||
             static_cast<std::uint8_t>(record.validation_level) > static_cast<std::uint8_t>(ValidationLevel::L5_RuntimeCompatibility) ||
             record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
@@ -455,6 +470,9 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
 }
 
 SourceGeometry make_source_geometry(CanonicalGeometry geometry, SourceDescriptor descriptor) {
+    if (!descriptor.source_content_sha256.empty() && !is_valid_sha256_hex(descriptor.source_content_sha256)) {
+        throw std::invalid_argument("Source content SHA-256 must be empty or exactly 64 hexadecimal characters");
+    }
     const std::string fingerprint = compute_geometry_fingerprint(geometry);
     Sha256 identity;
     identity.string(fingerprint);
@@ -495,7 +513,8 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
     if (static_cast<std::uint8_t>(kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild)) {
         return fail("Operation kind is outside the supported enum range");
     }
-    if (operation_name.empty()) return fail("Operation name must not be empty");
+    if (operation_name.empty() || operation_name.size() > 256) return fail("Operation name must contain 1..256 bytes");
+    if (parameters_json.size() > 65536) return fail("Operation parameters exceed the 64 KiB limit");
     if (!is_valid_parameters_object(parameters_json)) {
         return fail("Operation parameters must be a valid JSON object");
     }
@@ -509,6 +528,10 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
 
     const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);
     const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);
+    if (static_cast<std::uint8_t>(next_coordinate_space) > static_cast<std::uint8_t>(CoordinateSpace::CollisionLocal) ||
+        static_cast<std::uint8_t>(next_transform_state) > static_cast<std::uint8_t>(TransformState::MirroredApplied)) {
+        return fail("Processing state is outside the supported enum range");
+    }
     DiagnosticLog next_validation = validation;
     const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
     const auto sequence = static_cast<std::uint64_t>(working.operation_history.size()) + 1u;
