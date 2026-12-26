@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  dff-parser-tests:
+  native-engine-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Download source snapshot
         env:
@@ -32,11 +32,32 @@ jobs:
           test -n "${archive_root}"
           cp -a "${archive_root}/." .
 
-      - name: Configure native engine tests
-        run: cmake -S native-engine -B build/dff-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Configure complete native engine test suite
+        run: cmake -S native-engine -B build/native-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
 
-      - name: Build DFF parser test targets
-        run: cmake --build build/dff-tests --parallel 2 --target colgen_dff_chunk_parser_tests colgen_dff_geometry_decoder_tests colgen_dff_document_model_tests
+      - name: Build all native engine targets
+        run: cmake --build build/native-tests --parallel 2
 
-      - name: Run DFF parser tests
-        run: ctest --test-dir build/dff-tests --output-on-failure -R 'ColgenDff'
+      - name: Run complete native engine CTest suite
+        run: ctest --test-dir build/native-tests --output-on-failure
+
+      - name: Configure DFF sanitizer build
+        run: >
+          cmake -S native-engine -B build/dff-sanitizers
+          -DCOLGEN_BUILD_TESTS=ON
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build DFF parser tests with ASan and UBSan
+        run: >
+          cmake --build build/dff-sanitizers --parallel 2
+          --target colgen_dff_chunk_parser_tests
+          colgen_dff_geometry_decoder_tests
+          colgen_dff_document_model_tests
+
+      - name: Run DFF parser tests with ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build/dff-sanitizers --output-on-failure -R 'ColgenDff'
