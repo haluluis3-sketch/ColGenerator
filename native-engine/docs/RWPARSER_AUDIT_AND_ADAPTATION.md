@@ -29,7 +29,7 @@ This first integration deliberately does **not** vendor the upstream implementat
 
 ## Current ColGenerator adaptation
 
-Added `colgen::dff::parse_dff_chunks` under `native-engine`.
+Added `colgen::dff::parse_dff_chunks` and `colgen::dff::decode_geometry` under `native-engine`.
 
 - Reads 12-byte RenderWare chunk headers explicitly as little-endian fields.
 - Checks each payload against the enclosing chunk boundary before calculating its end offset.
@@ -38,7 +38,21 @@ Added `colgen::dff::parse_dff_chunks` under `native-engine`.
 - Enforces configurable file-size, chunk-count, and nesting-depth limits.
 - Requires exactly one top-level CLUMP for a DFF parse result.
 - Returns structured errors and offsets; never exits the process.
-- Is registered as `colgen_dff` and has a dedicated CTest executable.
+- Is registered as `colgen_dff` and has dedicated CTest executables.
+
+### Geometry STRUCT and BinMesh adaptation
+
+The current decoder supports non-native RenderWare Geometry STRUCT payloads:
+
+- Reads flags, UV-set metadata, native flag, triangle count, vertex count, and morph-target count.
+- Applies checked arithmetic and explicit caps before vector allocation.
+- Decodes prelight RGBA bytes, UV pairs, RenderWare triangle records (`vertex2`, `vertex1`, `material`, `vertex3`), morph-target bounding spheres, position arrays, and normal arrays.
+- Converts STRUCT triangle vertex ordering into a consistent `(vertex1, vertex2, vertex3)` representation while retaining the material index.
+- Decodes the BinMesh plugin header, per-split index count and material index, and each split's index array in the on-disk interleaved order.
+- Supports 32-bit non-native BinMesh indices, validates every index against `vertexCount`, preserves split/material boundaries, and expands triangle-list or triangle-strip splits into explicit triangles. Degenerate strip triangles are skipped.
+- Rejects malformed lengths, unsupported face types, count mismatches, non-finite floats, and resource-limit violations.
+
+Native geometry is explicitly rejected with `UnsupportedNativeGeometry`; the current decoder does not pretend that OGL, PS2, or Xbox payloads are standard vertex arrays. The 16-bit native BinMesh index path is represented in the code but is not yet claimed as supported because native geometry decoding remains outside this stage.
 
 ## Explicit non-claims
 
@@ -47,11 +61,10 @@ This stage is a **bounded chunk-tree parser**, not a complete DFF decoder. It do
 ## Next adaptation sequence
 
 1. Add byte-buffer/stream input and SAF-to-native bridge without requiring a persistent user-visible filesystem path.
-2. Decode the non-native Geometry STRUCT and BinMesh plugin with parent-bound reads and checked multiplication before allocation.
-3. Resolve FrameList, GeometryList, Atomic, and Material references into a typed DFF document model.
-4. Adapt native geometry plugins by platform, starting only with a platform for which verified fixtures exist.
-5. Map validated mesh data into `CanonicalGeometry` and run reconstruction/structural analysis.
-6. Add provenance-recorded real DFF fixtures, malformed-file tests, sanitizer runs, and Android ARM64 device tests.
+2. Resolve FrameList, GeometryList, Atomic, and Material references into a typed DFF document model and validate material indices against it.
+3. Adapt native geometry plugins by platform, starting only with a platform for which verified fixtures exist.
+4. Map validated morph-target positions and BinMesh triangles into `CanonicalGeometry` and run reconstruction/structural analysis.
+5. Add provenance-recorded real DFF fixtures, malformed-file tests, sanitizer runs, and Android ARM64 device tests.
 
 ## Licensing and provenance
 
