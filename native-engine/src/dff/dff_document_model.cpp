@@ -233,7 +233,7 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
         if (!r.can(1U)) return false;
         channel = bytes[r.pos++];
     }
-    if (!r.u32(material.reserved) || !r.u32(textured) ||
+    if (!r.u32(material.reserved) || !r.u32(textured) || textured > 1U ||
         !r.f32(material.ambient) || !r.f32(material.specular) ||
         !r.f32(material.diffuse) || r.pos != r.end) return false;
     material.textured_marker = textured;
@@ -254,7 +254,9 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
             return false;
         }
     }
-    return true;
+    // RenderWare's Material STRUCT textured marker and child chunk presence
+    // describe the same optional field. Inconsistent metadata is malformed.
+    return texture_seen == material.textured;
 }
 
 bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uint8_t> bytes,
