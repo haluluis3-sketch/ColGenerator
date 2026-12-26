@@ -547,7 +547,6 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         const Chunk* atomic_struct = unique_child(*atomic_chunk, kStruct, atomic_struct_duplicate);
         Reader atomic_reader{bytes};
         Atomic atomic;
-        std::uint32_t unused = 0;
         if (atomic_struct_duplicate || atomic_struct == nullptr ||
             !payload(*atomic_struct, bytes, atomic_reader) ||
             !atomic_reader.u32(atomic.frame_index) || !atomic_reader.u32(atomic.geometry_index) ||
