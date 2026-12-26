@@ -26,9 +26,10 @@ jobs:
       - name: Checkout exact event revision
         uses: actions/checkout@v4
         with:
-          # For pull_request events this resolves to the tested merge commit;
-          # for push events it resolves to the exact pushed commit.
-          ref: ${{ github.sha }}
+          # Start from the event ref, then fetch and detach at github.sha below.
+          # This also supports the repository's 64-character object IDs.
+          ref: ${{ github.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify checkout identity
@@ -36,6 +37,8 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          git fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"
+          git checkout --detach FETCH_HEAD
           actual_sha="$(git rev-parse HEAD)"
           test "${actual_sha}" = "${EXPECTED_SHA}"
           printf 'Verified source revision: %s\n' "${actual_sha}"
