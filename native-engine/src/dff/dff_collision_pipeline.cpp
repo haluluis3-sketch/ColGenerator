@@ -244,8 +244,8 @@ DffCollisionPipelineResult generate_col_from_dff(
     canonical.traceability.decision_note =
         "M1 immutable DFF SourceGeometry intake; Atomic FrameList world transforms applied once during collision preparation. "
         "RenderWare material identity is retained separately from GTA physical surface IDs. "
-        "Only explicit per-material overrides are applied; object category is descriptive metadata and does not infer a surface. "
-        "Unmapped faces use the configured explicit fallback surface.";
+        "Explicit per-material overrides take priority; high-signal source texture names may be used for conservative surface inference. "
+        "Object category remains descriptive metadata, and ambiguous/unmapped textures use the configured fallback surface.";
 
     const bool any_geometries_have_normals = std::any_of(
         source_geometry.geometries.begin(), source_geometry.geometries.end(),
@@ -435,6 +435,7 @@ DffCollisionPipelineResult generate_col_from_dff(
         << "\"allow_sphere_primitives\":" << (config.allow_sphere_primitives ? "true" : "false") << ','
         << "\"box_volume_fill_min\":" << config.box_volume_fill_min << ','
         << "\"default_surface\":" << static_cast<unsigned int>(config.surface_classification.default_surface) << ','
+        << "\"infer_from_texture_names\":" << (config.surface_classification.infer_from_texture_names ? "true" : "false") << ','
         << "\"max_quantization_error_eq\":" << config.max_quantization_error_eq << ','
         << "\"model_id\":" << config.model_id << ','
         << "\"model_name_sha256\":\"" << model_name_sha256 << "\","
