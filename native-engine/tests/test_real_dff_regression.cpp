@@ -2,6 +2,7 @@
 #include "colgen/dff/dff_geometry_intake.hpp"
 #include "colgen/col_codec.hpp"
 #include "colgen/geometry_lifecycle.hpp"
+#include "verification_report_writer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -132,6 +133,17 @@ int main() {
 
     const auto& source = *intake.source;
     const auto& geometry = source.geometry();
+    if (const char* canonical_path = std::getenv("COLGEN_DFF_CANONICAL_OUTPUT");
+        canonical_path != nullptr && canonical_path[0] != '\0') {
+        if (!colgen::test_verification::write_dff_canonical(
+                canonical_path, source_sha, bytes.size(), geometry)) {
+            emit_report("FAIL", "Unable to write canonical DFF projection.", source_sha,
+                        bytes.size(), intake.geometry_count, intake.atomic_count,
+                        geometry.vertices.size(), geometry.source_bin_mesh_triangles.size(),
+                        geometry.bin_mesh_splits.size(), 0U, "", 0U);
+            return EXIT_FAILURE;
+        }
+    }
     const std::array<std::uint32_t, 4> expected_plugin_ids{
         0x50eU, 39056125U, 39056121U, 39056120U
     };
@@ -220,6 +232,19 @@ int main() {
                     generated.generated_faces, "", 0U);
         return EXIT_FAILURE;
     }
+    if (const char* col_path = std::getenv("COLGEN_COL3_OUTPUT");
+        col_path != nullptr && col_path[0] != '\0') {
+        std::ofstream col_file(col_path, std::ios::binary);
+        if (!col_file || !col_file.write(
+                reinterpret_cast<const char*>(generated.col_bytes.data()),
+                static_cast<std::streamsize>(generated.col_bytes.size()))) {
+            emit_report("FAIL", "Unable to write generated COL3 bytes.", source_sha,
+                        bytes.size(), intake.geometry_count, intake.atomic_count,
+                        geometry.vertices.size(), geometry.source_bin_mesh_triangles.size(),
+                        geometry.bin_mesh_splits.size(), generated.generated_faces, "", 0U);
+            return EXIT_FAILURE;
+        }
+    }
     const std::string col_sha = colgen::geometry::compute_sha256_hex(
         generated.col_bytes.data(), generated.col_bytes.size());
     const auto readback = colgen::col::read_col_buffer(
@@ -232,6 +257,19 @@ int main() {
                     geometry.bin_mesh_splits.size(), generated.generated_faces, col_sha,
                     readback.model.faces.size());
         return EXIT_FAILURE;
+    }
+
+    if (const char* canonical_col_path = std::getenv("COLGEN_COL3_CANONICAL_OUTPUT");
+        canonical_col_path != nullptr && canonical_col_path[0] != '\0') {
+        if (!colgen::test_verification::write_col3_canonical(
+                canonical_col_path, readback.model)) {
+            emit_report("FAIL", "Unable to write canonical COL3 readback projection.", source_sha,
+                        bytes.size(), intake.geometry_count, intake.atomic_count,
+                        geometry.vertices.size(), geometry.source_bin_mesh_triangles.size(),
+                        geometry.bin_mesh_splits.size(), generated.generated_faces, col_sha,
+                        readback.model.faces.size());
+            return EXIT_FAILURE;
+        }
     }
 
     emit_report("PASS", "Pinned real DFF intake, source-space bounds, C++ COL3 generation, and COL3 readback passed.",
