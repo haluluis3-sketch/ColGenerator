@@ -7,7 +7,8 @@
     "independent_dff",
     "independent_col3",
     "android_runtime",
-    "android_dff_parity"
+    "android_dff_parity",
+    "provenance"
   ],
   "optional_stages": [
     "independent_real_col_fixture"

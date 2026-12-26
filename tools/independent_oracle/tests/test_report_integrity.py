@@ -84,6 +84,7 @@ class ReleaseGateTests(unittest.TestCase):
                 "col3_readback": {"status": "PASS"},
                 "independent_dff": {"status": "PASS"},
                 "independent_col3": {"status": "PASS"},
+                "provenance": {"status": "PASS"},
             },
             "differences": [],
         }
@@ -169,7 +170,7 @@ class ReleaseGateTests(unittest.TestCase):
     def test_gate_001_required_stages_match_unified_contract(self):
         self.assertEqual(
             ("dff_intake", "col3_generation", "col3_readback", "independent_dff",
-             "independent_col3", "android_runtime", "android_dff_parity"),
+             "independent_col3", "android_runtime", "android_dff_parity", "provenance"),
             merge.REQUIRED_STAGES,
         )
 

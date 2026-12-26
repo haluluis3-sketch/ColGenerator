@@ -453,6 +453,11 @@ def main() -> int:
         "independent_dff": dff_diff.field_coverage,
         "independent_col3": col_diff.field_coverage,
     }
+    report["stages"]["provenance"] = {
+        "status": "NOT_VERIFIED",
+        "execution_id": execution_id,
+        "message": "Processing configuration SHA-256 is not emitted by the C++ pipeline yet.",
+    }
     statuses = [report.get("stages", {}).get(name, {}).get("status", "NOT_RUN")
                 for name in REQUIRED_STAGES]
     valid_statuses = VALID_STATUSES
