@@ -247,6 +247,22 @@ int main() {
         ok &= expect(false, "three-UV geometry chunk should be present");
     }
 
+    // Geometry flag bits above the RenderWare geometry flag mask are
+    // reserved/unsupported. Reject them before interpreting payload layout.
+    auto invalid_flags_dff = make_dff();
+    const auto invalid_flags_tree = colgen::dff::parse_dff_chunks(invalid_flags_dff);
+    const auto* invalid_flags_geometry = find_geometry(invalid_flags_tree);
+    if (invalid_flags_geometry != nullptr && !invalid_flags_geometry->children.empty()) {
+        const auto* structure = &invalid_flags_geometry->children.front();
+        invalid_flags_dff[structure->payload_offset + 1U] |= 0x01U;
+        const auto invalid_flags = colgen::dff::decode_geometry(
+            *invalid_flags_geometry, invalid_flags_dff);
+        ok &= expect(invalid_flags.error == colgen::dff::ParseError::InvalidGeometryStruct,
+                     "reserved RenderWare Geometry flag bits are rejected");
+    } else {
+        ok &= expect(false, "Geometry STRUCT is present for reserved-flag regression");
+    }
+
     const auto strip_dff = make_dff(1U);
     const auto strip_parsed = colgen::dff::parse_dff_chunks(strip_dff);
     const auto* strip_chunk = find_geometry(strip_parsed);
