@@ -199,6 +199,22 @@ class ReleaseGateTests(unittest.TestCase):
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
         self.assertEqual("BLOCKED", result["release_gate"]["status"])
 
+    def test_gate_010_host_android_execution_id_mismatch_fails(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["execution_id"] = "execution-from-another-run"
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_EXECUTION_IDENTITY" for x in result["differences"]))
+
+    def test_gate_011_missing_execution_id_fails_when_intake_passed(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android.pop("execution_id")
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_MISSING_EXECUTION_ID" for x in result["differences"]))
+
     def test_gate_009_no_fixture_evidence_remains_blocked(self):
         host = json.loads(self.host_path.read_text(encoding="utf-8"))
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
