@@ -115,6 +115,20 @@ void test_fingerprint_covers_geometry_and_metadata_arrays() {
     b = fixture();
     b.topology.has_open_boundaries = true;
     assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.geometries.push_back(GeometryRef{});
+    b.geometries.back().geometry_index = 3U;
+    b.geometries.back().vertex_count = 12U;
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.uv_sets.push_back({0.0F, 0.5F, 1.0F});
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.vertex_colors_rgba = {255U, 128U, 64U, 255U};
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 }
 
 void test_operation_history_and_processing_state_are_deterministic() {
