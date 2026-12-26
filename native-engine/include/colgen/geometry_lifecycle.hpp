@@ -98,16 +98,16 @@ struct WorkingGeometry {
     DiagnosticLog latest_validation;
 };
 
-struct CollisionGeometry {
-    CanonicalGeometry geometry;
-    std::string source_id;
-    std::string working_revision_id;
-    std::string content_fingerprint;
-    ValidationStatus validation_status = ValidationStatus::Unsupported;
-    ValidationLevel validation_level = ValidationLevel::L1_BinaryIntegrity;
-    CoordinateSpace coordinate_space = CoordinateSpace::Unknown;
-    TransformState transform_state = TransformState::Unresolved;
-    std::vector<OperationRecord> operation_history;
+struct CollisionGeometry final {
+    const CanonicalGeometry geometry;
+    const std::string source_id;
+    const std::string working_revision_id;
+    const std::string content_fingerprint;
+    const ValidationStatus validation_status;
+    const ValidationLevel validation_level;
+    const CoordinateSpace coordinate_space;
+    const TransformState transform_state;
+    const std::vector<OperationRecord> operation_history;
 };
 
 [[nodiscard]] std::string compute_sha256_hex(const std::uint8_t* data, std::size_t size);
