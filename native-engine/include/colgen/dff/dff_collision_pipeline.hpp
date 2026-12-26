@@ -21,6 +21,7 @@ struct DffCollisionPipelineResult {
     std::uint32_t generated_faces = 0;
     std::uint32_t validation_level = 0;
     std::uint32_t validation_status = 0;
+    ObjectCategory object_category = ObjectCategory::Unknown;
     std::vector<std::uint8_t> col_bytes;
 };
 
