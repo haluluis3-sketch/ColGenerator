@@ -66,9 +66,21 @@ int main() {
             "BinMesh triangle indices exactly match both decoded Geometry arrays");
         const auto& decoded0=result.decoded_document.geometries[0].data;
         const auto& decoded1=result.decoded_document.geometries[1].data;
-        ok &= expect(g.vertices[0].x==decoded0.morph_targets[0].positions_xyz[0] &&
-            g.vertices[3].x==decoded1.morph_targets[0].positions_xyz[0],
-            "SourceGeometry vertex values are compared directly with parser output");
+        bool positions_match = decoded0.morph_targets[0].positions_xyz.size() == 9U &&
+            decoded1.morph_targets[0].positions_xyz.size() == 9U;
+        for (std::size_t i = 0; positions_match && i < 9U; i += 3U) {
+            positions_match = g.vertices[i / 3U].x == decoded0.morph_targets[0].positions_xyz[i] &&
+                g.vertices[i / 3U].y == decoded0.morph_targets[0].positions_xyz[i + 1U] &&
+                g.vertices[i / 3U].z == decoded0.morph_targets[0].positions_xyz[i + 2U] &&
+                g.vertices[3U + i / 3U].x == decoded1.morph_targets[0].positions_xyz[i] &&
+                g.vertices[3U + i / 3U].y == decoded1.morph_targets[0].positions_xyz[i + 1U] &&
+                g.vertices[3U + i / 3U].z == decoded1.morph_targets[0].positions_xyz[i + 2U];
+        }
+        ok &= expect(positions_match,
+            "Every SourceGeometry position component exactly matches parser float32 values");
+        ok &= expect(g.triangle_material_indices.size() == 2U &&
+            g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U,
+            "Per-Geometry material definitions receive distinct source-wide identities");
         ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 && g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0,"Frame local transform is retained without applying it to source vertices");
     }
     const Bytes invalid{0U,1U,2U};
