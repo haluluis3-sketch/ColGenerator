@@ -203,7 +203,7 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  if(c.target_format==ColTargetFormat::Col2&&(!m.shadow_vertices.empty()||!m.shadow_faces.empty())){error(r.diagnostics,"ERR_COL2_SHADOW","COL2 does not accept shadow mesh records.");return r;}
  if(m.shadow_vertices.empty()!=m.shadow_faces.empty()){error(r.diagnostics,"ERR_COL_SHADOW_EMPTY","Shadow vertices and shadow faces must either both be present or both be empty; the format table has no independent shadow-vertex count.");return r;}
  if(!m.shadow_vertices.empty()){
-  const q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
+  const auto q=evaluate_vertex_quantization(m.shadow_vertices,c.max_quantization_error_eq);
   if(!q.within_range||!q.within_tolerance){error(r.diagnostics,"ERR_COL_SHADOW_QUANT","Shadow vertex quantization failed.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
   r.shadow_face_quantization=evaluate_face_quantization(m.shadow_vertices,m.shadow_faces);
   if(!r.shadow_face_quantization.topology_preserved){
