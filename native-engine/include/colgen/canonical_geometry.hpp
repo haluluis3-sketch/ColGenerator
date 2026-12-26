@@ -145,6 +145,7 @@ struct SourceTraceability {
 struct CanonicalGeometry {
     std::string model_name;
     GeometryKind geometry_kind = GeometryKind::IncompleteGeometry;
+    ObjectCategory object_category = ObjectCategory::Unknown;
 
     std::vector<Vec3d> vertices;
     std::vector<Vec3d> normals;
