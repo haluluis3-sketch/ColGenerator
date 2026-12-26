@@ -24,6 +24,16 @@ COL_FLOAT_TOLERANCE = 1.0e-7
 
 
 def float_equal(left: Any, right: Any, tolerance: float) -> bool:
+    if left is None:
+        try:
+            return not math.isfinite(float(right))
+        except (TypeError, ValueError):
+            return right is None
+    if right is None:
+        try:
+            return not math.isfinite(float(left))
+        except (TypeError, ValueError):
+            return left is None
     try:
         a, b = float(left), float(right)
     except (TypeError, ValueError):
