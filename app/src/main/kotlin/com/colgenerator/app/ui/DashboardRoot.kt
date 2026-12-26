@@ -37,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,31 @@ fun DashboardRoot(
     var workspaceStarted by rememberSaveable { mutableStateOf(false) }
     var selectedModule by remember { mutableStateOf<ModuleInfo?>(null) }
     val destination = AppDestination.valueOf(destinationName)
+    val clipboard = LocalClipboardManager.current
+    val diagnosticReport = remember(nativeStatus, selectedSource, isProcessing, processError, exportMessage, generationResult) {
+        buildString {
+            appendLine("ColGenerator diagnostic report")
+            appendLine("App version: 0.1.0-m1")
+            appendLine("Native bridge: ${nativeStatus.phase}")
+            appendLine("Native contract: ${nativeStatus.contractVersion ?: "n/a"}")
+            appendLine("Source: ${selectedSource?.displayName ?: "none"}")
+            appendLine("Processing: ${if (isProcessing) "active" else "idle"}")
+            appendLine("Pipeline: ${when { generationResult != null -> "success"; processError != null -> "failed"; else -> "not run" }}")
+            if (nativeStatus.detail != null) appendLine("Bridge detail: ${nativeStatus.detail}")
+            if (processError != null) appendLine("Error: ${processError}")
+            if (exportMessage != null) appendLine("Export: ${exportMessage}")
+            generationResult?.let {
+                appendLine("Input vertices: ${it.inputVertexCount}")
+                appendLine("Input triangles: ${it.inputTriangleCount}")
+                appendLine("Geometries: ${it.geometryCount}")
+                appendLine("Atomics: ${it.atomicCount}")
+                appendLine("Generated spheres/boxes/faces: ${it.generatedSpheres}/${it.generatedBoxes}/${it.generatedFaces}")
+                appendLine("COL bytes: ${it.colBytes.size}")
+                appendLine("Validation level/status: ${it.validationLevelCode}/${it.validationStatusCode}")
+            }
+            appendLine("Privacy: storage URI and file contents are excluded.")
+        }
+    }
 
     Scaffold(
         containerColor = ColPalette.Background,
@@ -149,6 +176,8 @@ fun DashboardRoot(
                     processError = processError,
                     exportMessage = exportMessage,
                     generationResult = generationResult,
+                    diagnosticReport = diagnosticReport,
+                    onCopyDiagnostics = { clipboard.setText(AnnotatedString(diagnosticReport)) },
                     onProcessSource = onProcessSource,
                     onExportCol = onExportCol
                 )
@@ -158,7 +187,11 @@ fun DashboardRoot(
                     onNewWorkspace = { workspaceStarted = true },
                     onOpenSource = onOpenSource
                 )
-                AppDestination.SETTINGS -> SettingsScreen(nativeStatus)
+                AppDestination.SETTINGS -> SettingsScreen(
+                    nativeStatus = nativeStatus,
+                    diagnosticReport = diagnosticReport,
+                    onCopyDiagnostics = { clipboard.setText(AnnotatedString(diagnosticReport)) }
+                )
             }
         }
     }
@@ -255,6 +288,8 @@ private fun HomeScreen(
     processError: String?,
     exportMessage: String?,
     generationResult: DffCollisionResult?,
+    diagnosticReport: String,
+    onCopyDiagnostics: () -> Unit,
     onProcessSource: () -> Unit,
     onExportCol: () -> Unit
 ) {
@@ -335,6 +370,8 @@ private fun HomeScreen(
             processError = processError,
             exportMessage = exportMessage,
             generationResult = generationResult,
+            diagnosticReport = diagnosticReport,
+            onCopyDiagnostics = onCopyDiagnostics,
             onProcessSource = onProcessSource,
             onExportCol = onExportCol
         )
@@ -384,6 +421,8 @@ private fun DffWorkflowCard(
     processError: String?,
     exportMessage: String?,
     generationResult: DffCollisionResult?,
+    diagnosticReport: String,
+    onCopyDiagnostics: () -> Unit,
     onProcessSource: () -> Unit,
     onExportCol: () -> Unit
 ) {
@@ -454,7 +493,15 @@ private fun DffWorkflowCard(
                 }
             }
             if (processError != null) {
-                Text(processError, color = ColPalette.Error, style = MaterialTheme.typography.bodySmall)
+                Surface(color = ColPalette.Error.copy(alpha = 0.08f), shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("PROCESSING FAILED", color = ColPalette.Error, style = MaterialTheme.typography.labelSmall)
+                        Text(processError, color = ColPalette.TextPrimary, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = onCopyDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                            Text("Copy diagnostic report")
+                        }
+                    }
+                }
             }
             if (generationResult != null) {
                 DividerLine()
@@ -489,6 +536,11 @@ private fun DffWorkflowCard(
                     )
                 ) {
                     Text("Export COL3")
+                }
+            }
+            if (generationResult != null) {
+                OutlinedButton(onClick = onCopyDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                    Text("Copy generation diagnostics")
                 }
             }
             if (exportMessage != null) {
@@ -605,7 +657,11 @@ private fun ProjectsScreen(
 }
 
 @Composable
-private fun SettingsScreen(nativeStatus: NativeBridgeStatus) {
+private fun SettingsScreen(
+    nativeStatus: NativeBridgeStatus,
+    diagnosticReport: String,
+    onCopyDiagnostics: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -624,6 +680,23 @@ private fun SettingsScreen(nativeStatus: NativeBridgeStatus) {
             SettingRow("Theme", "Dark · Modern Industrial")
             SettingRow("Accent", "Steel Blue · #75A9FF")
             SettingRow("Typography", "Roboto / system default")
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeading("Diagnostics", "One concise report for the current session")
+            Surface(color = ColPalette.Surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, ColPalette.Border)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Session diagnostic", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Includes source name, native bridge state, processing outcome and generated COL3 metrics. File URI and binary contents are excluded.",
+                        color = ColPalette.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(onClick = onCopyDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                        Text("Copy diagnostic report")
+                    }
+                }
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
