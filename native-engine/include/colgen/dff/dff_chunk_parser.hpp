@@ -78,6 +78,7 @@ struct MeshTriangle {
 
 struct MeshSplit {
     std::uint32_t material_index = 0;
+    std::uint32_t declared_index_count = 0;
     std::vector<std::uint32_t> indices;
 };
 
