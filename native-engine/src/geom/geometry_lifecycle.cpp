@@ -112,6 +112,50 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash_unsigned(hash, static_cast<std::uint8_t>(material.has_alpha));
     }
 
+    hash_unsigned(hash, static_cast<std::uint8_t>(geometry.bounds_aabb.valid));
+    if (geometry.bounds_aabb.valid) {
+        hash_vec3(hash, geometry.bounds_aabb.min);
+        hash_vec3(hash, geometry.bounds_aabb.max);
+    }
+    hash_unsigned(hash, static_cast<std::uint8_t>(geometry.bounds_sphere.valid));
+    if (geometry.bounds_sphere.valid) {
+        hash_vec3(hash, geometry.bounds_sphere.center);
+        hash_double(hash, geometry.bounds_sphere.radius);
+    }
+
+    const auto& topology = geometry.topology;
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_degenerate_triangles));
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_invalid_indices));
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_duplicate_vertices));
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_open_boundaries));
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_non_manifold_edges));
+    hash_unsigned(hash, static_cast<std::uint8_t>(topology.has_self_intersections));
+    hash_unsigned(hash, topology.connected_component_count);
+    hash_unsigned(hash, static_cast<std::uint64_t>(topology.protected_openings.size()));
+    for (const auto& opening : topology.protected_openings) {
+        hash_string(hash, opening.opening_id);
+        hash_unsigned(hash, static_cast<std::uint8_t>(opening.bounds.valid));
+        if (opening.bounds.valid) {
+            hash_vec3(hash, opening.bounds.min);
+            hash_vec3(hash, opening.bounds.max);
+        }
+        hash_double(hash, opening.min_clearance);
+        hash_unsigned(hash, static_cast<std::uint8_t>(opening.ambiguous));
+        hash_unsigned(hash, static_cast<std::uint8_t>(opening.status));
+    }
+
+    hash_unsigned(hash, static_cast<std::uint64_t>(geometry.geometric_facts.size()));
+    for (const auto& fact : geometry.geometric_facts) {
+        hash_string(hash, fact.fact_id);
+        hash_string(hash, fact.description);
+    }
+    hash_unsigned(hash, static_cast<std::uint64_t>(geometry.functional_inferences.size()));
+    for (const auto& inference : geometry.functional_inferences) {
+        hash_string(hash, inference.inference_id);
+        hash_double(hash, inference.confidence);
+        hash_string(hash, inference.rationale);
+    }
+
     hash_string(hash, geometry.traceability.source_name);
     hash_unsigned(hash, geometry.traceability.rw_version);
     hash_unsigned(hash, geometry.traceability.chunk_offset);
@@ -121,7 +165,13 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
 
 SourceGeometry make_source_geometry(CanonicalGeometry geometry, SourceDescriptor descriptor) {
     const std::string fingerprint = compute_geometry_fingerprint(geometry);
-    const std::string source_id = "src-" + fingerprint;
+    std::uint64_t identity_hash = kFnvOffset;
+    hash_string(identity_hash, fingerprint);
+    hash_string(identity_hash, descriptor.source_name);
+    hash_string(identity_hash, descriptor.source_content_sha256);
+    hash_unsigned(identity_hash, descriptor.source_byte_size);
+    hash_unsigned(identity_hash, descriptor.rw_version);
+    const std::string source_id = "src-" + hex64(identity_hash);
     auto immutable = std::make_shared<const CanonicalGeometry>(std::move(geometry));
     return SourceGeometry(std::move(immutable), std::move(descriptor), source_id, fingerprint);
 }
