@@ -707,10 +707,19 @@ StructuralAnalysisResult analyze_structural_geometry(
     for (const auto& entry : edge_map) {
         const auto& incident = entry.second.triangle_indices;
         if (incident.size() < 2u) continue;
-        const std::uint32_t first = triangle_root(incident.front());
-        for (std::size_t i = 1; i < incident.size(); ++i) {
-            const std::uint32_t other = triangle_root(incident[i]);
-            if (first != other) triangle_parent[other] = first;
+        // Do not join triangles that only share indices across different
+        // Geometry/Atomic ownership domains. This mirrors collision-component
+        // construction and keeps provenance boundaries intact.
+        std::map<std::uint32_t, std::uint32_t> first_by_owner;
+        for (const std::uint32_t triangle_index : incident) {
+            const std::uint32_t owner = geometry.triangle_component_ids.empty()
+                ? 0U : geometry.triangle_component_ids[triangle_index];
+            const auto inserted = first_by_owner.emplace(owner, triangle_index);
+            if (!inserted.second) {
+                const std::uint32_t first = triangle_root(inserted.first->second);
+                const std::uint32_t other = triangle_root(triangle_index);
+                if (first != other) triangle_parent[other] = first;
+            }
         }
     }
     std::map<std::uint32_t, std::uint32_t> stable_surface_ids;
@@ -843,6 +852,7 @@ StructuralAnalysisResult analyze_structural_geometry(
         feature.projected_area = loop.area;
         feature.boundary_edge_count = static_cast<std::uint32_t>(loop.points.size());
         feature.connected_component_ids = loop.component_ids;
+        feature.surface_component_ids = loop.surface_component_ids;
         feature.boundary_vertices = loop.points;
         feature.is_ambiguous = true;
         feature.validation_status = ValidationStatus::ValidWithWarnings;
