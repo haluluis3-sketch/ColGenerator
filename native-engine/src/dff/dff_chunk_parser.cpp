@@ -303,72 +303,72 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
                                "GEOMETRY UV-set count is invalid or exceeds configured limits.");
     }
-    if (geometry.native_geometry) {
-        // The native platform payload has a different vertex layout and must not
-        // be misinterpreted as the standard non-native STRUCT arrays.
-        return geometry_failure(ParseError::UnsupportedNativeGeometry, structure->header_offset,
-                               "Native GEOMETRY STRUCT is recognized but its platform payload is not decoded yet.");
-    }
-
     if (rw_version(structure->library_id) < 0x34000U && !cursor.skip(12U)) {
         return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
                                "Legacy GEOMETRY STRUCT preamble is truncated.");
     }
 
-    std::size_t element_count = 0;
-    if ((geometry.flags & kFlagPrelit) != 0U) {
-        if (!checked_product(geometry.vertex_count, 4U, element_count) ||
-            !cursor.can_read(element_count)) {
-            return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                   "Prelit vertex-color array exceeds STRUCT bounds.");
-        }
-        geometry.vertex_colors_rgba.assign(bytes.begin() + static_cast<std::ptrdiff_t>(cursor.position),
-                                            bytes.begin() + static_cast<std::ptrdiff_t>(cursor.position + element_count));
-        cursor.position += element_count;
-    }
-
-    geometry.uv_sets.resize(geometry.uv_set_count);
-    for (std::size_t set = 0; set < geometry.uv_sets.size(); ++set) {
-        std::size_t float_count = 0;
-        std::size_t byte_count = 0;
-        if (!checked_product(geometry.vertex_count, 2U, float_count) ||
-            !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
-            return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                   "Texture-coordinate array exceeds STRUCT bounds.");
-        }
-        auto& uv = geometry.uv_sets[set];
-        uv.reserve(float_count);
-        for (std::size_t i = 0; i < float_count; ++i) {
-            float value = 0.0F;
-            if (!cursor.read_f32(value)) {
+    if (!geometry.native_geometry) {
+        std::size_t element_count = 0;
+        if ((geometry.flags & kFlagPrelit) != 0U) {
+            if (!checked_product(geometry.vertex_count, 4U, element_count) ||
+                !cursor.can_read(element_count)) {
                 return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                       "Texture-coordinate array contains truncated or non-finite values.");
+                                       "Prelit vertex-color array exceeds STRUCT bounds.");
             }
-            uv.push_back(value);
+            geometry.vertex_colors_rgba.assign(bytes.begin() + static_cast<std::ptrdiff_t>(cursor.position),
+                                                bytes.begin() + static_cast<std::ptrdiff_t>(cursor.position + element_count));
+            cursor.position += element_count;
         }
+    
+        geometry.uv_sets.resize(geometry.uv_set_count);
+        for (std::size_t set = 0; set < geometry.uv_sets.size(); ++set) {
+            std::size_t float_count = 0;
+            std::size_t byte_count = 0;
+            if (!checked_product(geometry.vertex_count, 2U, float_count) ||
+                !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
+                return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                                       "Texture-coordinate array exceeds STRUCT bounds.");
+            }
+            auto& uv = geometry.uv_sets[set];
+            uv.reserve(float_count);
+            for (std::size_t i = 0; i < float_count; ++i) {
+                float value = 0.0F;
+                if (!cursor.read_f32(value)) {
+                    return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                                           "Texture-coordinate array contains truncated or non-finite values.");
+                }
+                uv.push_back(value);
+            }
+        }
+    
+        geometry.struct_triangles.reserve(geometry.triangle_count);
+        for (std::uint32_t i = 0; i < geometry.triangle_count; ++i) {
+            std::uint16_t vertex2 = 0, vertex1 = 0, material = 0, vertex3 = 0;
+            if (!cursor.read_u16(vertex2) || !cursor.read_u16(vertex1) ||
+                !cursor.read_u16(material) || !cursor.read_u16(vertex3)) {
+                return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                                       "Triangle array exceeds STRUCT bounds.");
+            }
+            if (vertex1 >= geometry.vertex_count || vertex2 >= geometry.vertex_count ||
+                vertex3 >= geometry.vertex_count) {
+                return geometry_failure(ParseError::BinMeshIndexOutOfRange, cursor.position - 8U,
+                                       "GEOMETRY STRUCT triangle references a vertex outside vertexCount.");
+            }
+            MeshTriangle triangle;
+            triangle.indices[0] = vertex1;
+            triangle.indices[1] = vertex2;
+            triangle.indices[2] = vertex3;
+            triangle.material_index = material;
+            geometry.struct_triangles.push_back(triangle);
+        }
+    
     }
 
-    geometry.struct_triangles.reserve(geometry.triangle_count);
-    for (std::uint32_t i = 0; i < geometry.triangle_count; ++i) {
-        std::uint16_t vertex2 = 0, vertex1 = 0, material = 0, vertex3 = 0;
-        if (!cursor.read_u16(vertex2) || !cursor.read_u16(vertex1) ||
-            !cursor.read_u16(material) || !cursor.read_u16(vertex3)) {
-            return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                   "Triangle array exceeds STRUCT bounds.");
-        }
-        if (vertex1 >= geometry.vertex_count || vertex2 >= geometry.vertex_count ||
-            vertex3 >= geometry.vertex_count) {
-            return geometry_failure(ParseError::BinMeshIndexOutOfRange, cursor.position - 8U,
-                                   "GEOMETRY STRUCT triangle references a vertex outside vertexCount.");
-        }
-        MeshTriangle triangle;
-        triangle.indices[0] = vertex1;
-        triangle.indices[1] = vertex2;
-        triangle.indices[2] = vertex3;
-        triangle.material_index = material;
-        geometry.struct_triangles.push_back(triangle);
+    if (geometry.native_geometry && morph_target_count != 1U) {
+        return geometry_failure(ParseError::UnsupportedNativeGeometry, structure->header_offset,
+                               "Native geometry with multiple morph targets is not supported yet.");
     }
-
     geometry.morph_targets.reserve(morph_target_count);
     for (std::uint32_t target_index = 0; target_index < morph_target_count; ++target_index) {
         MorphTarget target;
@@ -386,38 +386,40 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         target.has_positions = has_positions != 0U;
         target.has_normals = has_normals != 0U;
 
-        std::size_t float_count = 0;
-        std::size_t byte_count = 0;
-        if (target.has_positions) {
-            if (!checked_product(geometry.vertex_count, 3U, float_count) ||
-                !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
-                return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                       "Morph-target positions exceed STRUCT bounds.");
-            }
-            target.positions_xyz.reserve(float_count);
-            for (std::size_t i = 0; i < float_count; ++i) {
-                float value = 0.0F;
-                if (!cursor.read_f32(value)) {
+        if (!geometry.native_geometry) {
+            std::size_t float_count = 0;
+            std::size_t byte_count = 0;
+            if (target.has_positions) {
+                if (!checked_product(geometry.vertex_count, 3U, float_count) ||
+                    !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
                     return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                           "Morph-target positions contain non-finite values.");
+                                           "Morph-target positions exceed STRUCT bounds.");
                 }
-                target.positions_xyz.push_back(value);
+                target.positions_xyz.reserve(float_count);
+                for (std::size_t i = 0; i < float_count; ++i) {
+                    float value = 0.0F;
+                    if (!cursor.read_f32(value)) {
+                        return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                                               "Morph-target positions contain non-finite values.");
+                    }
+                    target.positions_xyz.push_back(value);
+                }
             }
-        }
-        if (target.has_normals) {
-            if (!checked_product(geometry.vertex_count, 3U, float_count) ||
-                !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
-                return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                       "Morph-target normals exceed STRUCT bounds.");
-            }
-            target.normals_xyz.reserve(float_count);
-            for (std::size_t i = 0; i < float_count; ++i) {
-                float value = 0.0F;
-                if (!cursor.read_f32(value)) {
+            if (target.has_normals) {
+                if (!checked_product(geometry.vertex_count, 3U, float_count) ||
+                    !checked_product(float_count, sizeof(float), byte_count) || !cursor.can_read(byte_count)) {
                     return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
-                                           "Morph-target normals contain non-finite values.");
+                                           "Morph-target normals exceed STRUCT bounds.");
                 }
-                target.normals_xyz.push_back(value);
+                target.normals_xyz.reserve(float_count);
+                for (std::size_t i = 0; i < float_count; ++i) {
+                    float value = 0.0F;
+                    if (!cursor.read_f32(value)) {
+                        return geometry_failure(ParseError::InvalidGeometryStruct, cursor.position,
+                                               "Morph-target normals contain non-finite values.");
+                    }
+                    target.normals_xyz.push_back(value);
+                }
             }
         }
         geometry.morph_targets.push_back(std::move(target));
@@ -508,7 +510,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                     }
                     split.indices.push_back(index);
                 }
-            } else if (index_count != 0U) {
+            } else if (index_count != 0U && !geometry.native_geometry) {
                 return geometry_failure(ParseError::MissingBinMeshData, mesh_cursor.position,
                                        "BinMesh declares indices but its index payload is absent.");
             }
@@ -519,7 +521,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
             return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
                                    "BinMesh totalIndices does not match the sum of split counts.");
         }
-        if (!geometry.bin_mesh_indices_present && total_indices != 0U) {
+        if (!geometry.bin_mesh_indices_present && total_indices != 0U && !geometry.native_geometry) {
             return geometry_failure(ParseError::MissingBinMeshData, mesh_cursor.position,
                                    "BinMesh declares indices but the plugin contains only split headers.");
         }
@@ -570,8 +572,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
     }
 
     if (geometry.native_geometry) {
-        return geometry_failure(ParseError::UnsupportedNativeGeometry, structure->header_offset,
-                               "BinMesh metadata was read, but platform-native vertex decoding is not implemented.");
+        result.error = ParseError::UnsupportedNativeGeometry;
+        result.error_offset = structure->header_offset;
+        result.message = "Native BinMesh metadata is decoded, but platform-native vertex payloads are not implemented.";
+        return result;
     }
     return result;
 }
