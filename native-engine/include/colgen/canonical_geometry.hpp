@@ -18,6 +18,18 @@ struct FrameNode {
     bool negative_determinant = false;
 };
 
+struct GeometryRef {
+    std::uint32_t geometry_index = 0;
+    std::uint32_t first_vertex = 0;
+    std::uint32_t vertex_count = 0;
+    std::uint32_t first_triangle = 0;
+    std::uint32_t triangle_count = 0;
+    std::uint32_t source_chunk_offset = 0;
+    bool has_normals = false;
+    std::uint8_t uv_set_count = 0;
+    bool has_vertex_colors = false;
+};
+
 struct AtomicRef {
     std::uint32_t atomic_index = 0;
     std::int32_t frame_id = -1;
@@ -67,6 +79,7 @@ struct CanonicalGeometry {
     std::vector<std::uint32_t> triangle_component_ids;
 
     std::vector<FrameNode> frames;
+    std::vector<GeometryRef> geometries;
     std::vector<AtomicRef> atomics;
     std::vector<MaterialRef> materials;
 
