@@ -121,6 +121,23 @@ void test_collision_face_crossing_opening_is_rejected() {
     assert(result.diagnostics.errors.front().technical_cause.find("index=0") != std::string::npos);
 }
 
+void test_identical_boundary_indices_are_scoped_by_geometry_owner() {
+    auto input = make_doorway_annulus();
+    const auto original_triangles = input.triangles;
+    input.triangles.insert(
+        input.triangles.end(), original_triangles.begin(), original_triangles.end());
+    input.triangle_component_ids.assign(8U, 0U);
+    input.triangle_component_ids.insert(input.triangle_component_ids.end(), 8U, 1U);
+
+    const auto analysis = colgen::spatial::analyze_structural_geometry(input);
+    assert(analysis.ok);
+    assert(analysis.protected_regions.size() == 2U);
+    const auto& first = analysis.protected_regions[0].surface_component_ids;
+    const auto& second = analysis.protected_regions[1].surface_component_ids;
+    assert(first.size() == 1U && second.size() == 1U);
+    assert(first[0] != second[0]);
+}
+
 void test_nested_disconnected_surfaces_are_not_inferred_as_apertures() {
     colgen::CanonicalGeometry input{};
     input.model_name = "nested_disconnected_surfaces";
@@ -329,6 +346,7 @@ int main() {
     test_collision_face_crossing_opening_is_rejected();
     test_face_probe_margin_is_respected();
     test_nested_disconnected_surfaces_are_not_inferred_as_apertures();
+    test_identical_boundary_indices_are_scoped_by_geometry_owner();
     test_basic_collision_generator_enforces_detected_opening();
     test_opening_protection_is_scoped_to_owning_surface_component();
     test_open_collision_model_passes_and_invalid_input_fails();
