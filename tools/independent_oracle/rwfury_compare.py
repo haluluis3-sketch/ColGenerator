@@ -237,6 +237,18 @@ def verify_processing_config(value: Any) -> tuple[str, str | None]:
     return ("PASS", digest) if actual == digest else ("FAIL", digest)
 
 
+def record_processing_config_diagnostic(
+    diff: Differential, status: str, digest: str | None,
+) -> None:
+    """Keep invalid processing-config evidence in the merged diagnostic stream."""
+    if status == "FAIL":
+        diff.mismatch(
+            "DIFF_PROCESSING_CONFIG_IDENTITY", "$.processing_config.sha256",
+            digest, "SHA-256 of canonical processing configuration",
+            "Processing configuration JSON and SHA-256 do not match.",
+        )
+
+
 def compute_execution_identity(
     schema: str, fixture_sha256: str, col3_sha256: str, cpp_commit: str,
     processing_config_sha256: str,
@@ -817,6 +829,11 @@ def main() -> int:
             "error": f"{type(error).__name__}: {error}",
         }
 
+    # Record provenance errors before the diagnostic streams are combined.
+    # Otherwise this finding would be appended to a temporary accumulator after
+    # serialization and silently disappear from the report.
+    record_processing_config_diagnostic(identity_diff, provenance_status, processing_config_sha256)
+
     # Preserve upstream C++ diagnostics; append oracle findings with provenance.
     upstream_differences = list(report.get("differences", []))
     oracle_differences = identity_diff.differences + dff_diff.differences + col_diff.differences
@@ -833,12 +850,6 @@ def main() -> int:
         "independent_dff": dff_diff.exact_statistics,
         "independent_col3": col_diff.exact_statistics,
     }
-    if provenance_status == "FAIL":
-        identity_diff.mismatch(
-            "DIFF_PROCESSING_CONFIG_IDENTITY", "$.processing_config.sha256",
-            processing_config_sha256, "SHA-256 of canonical processing configuration",
-            "Processing configuration JSON and SHA-256 do not match.",
-        )
     report["stages"]["provenance"] = {
         "status": provenance_status,
         "execution_id": execution_id,

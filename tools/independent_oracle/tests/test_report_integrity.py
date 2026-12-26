@@ -103,6 +103,14 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertEqual(("NOT_VERIFIED", None), compare.verify_processing_config({}))
         self.assertEqual(("FAIL", "Z" * 64), compare.verify_processing_config({"canonical_json": config_json, "sha256": "Z" * 64}))
 
+    def test_processing_config_failure_diagnostic_is_preserved(self):
+        diff = compare.Differential()
+        compare.record_processing_config_diagnostic(diff, "FAIL", "0" * 64)
+        combined = compare.combine_diagnostics([], diff.differences)
+        self.assertEqual(1, len(combined))
+        self.assertEqual("DIFF_PROCESSING_CONFIG_IDENTITY", combined[0]["code"])
+        self.assertEqual("rwfury_compare", combined[0]["provenance"])
+
     def test_processing_config_identity_is_deterministic(self):
         config = {"a": 1, "b": 2}
         canonical = json.dumps(config, sort_keys=True, separators=(",", ":"))
