@@ -151,8 +151,10 @@ int main() {
             "Prelight colors and their per-Geometry byte ranges are retained");
         ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 &&
             g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0 &&
-            g.frames[0].source_flags==0x55U,
-            "Frame local transform and flags are retained without applying them to source vertices");
+            g.frames[0].source_flags==0x55U &&
+            g.frames[0].source_transform_bits[9] == std::bit_cast<std::uint32_t>(4.0F) &&
+            g.frames[0].source_transform_finite,
+            "Frame local transform, exact float bits, and flags are retained without applying them to source vertices");
         ok &= expect(result.frames.size()==1U && result.atomics.size()==3U &&
             result.geometry_count==2U && result.atomic_count==3U,
             "Intake result retains lightweight scene metadata without a second Geometry payload copy");
