@@ -104,6 +104,37 @@ std::vector<std::uint8_t> make_multi_split_bin_mesh() {
     return payload;
 }
 
+
+std::vector<std::uint8_t> make_native_geometry_struct() {
+    std::vector<std::uint8_t> payload;
+    append_u16(payload, 0U);
+    payload.push_back(0U);
+    payload.push_back(1U);  // Native geometry
+    append_u32(payload, 1U);
+    append_u32(payload, 3U);
+    append_u32(payload, 1U);
+    append_f32(payload, 0.0F);
+    append_f32(payload, 0.0F);
+    append_f32(payload, 0.0F);
+    append_f32(payload, 1.0F);
+    append_u32(payload, 1U);
+    append_u32(payload, 1U);
+    return payload;
+}
+
+std::vector<std::uint8_t> make_native_bin_mesh() {
+    std::vector<std::uint8_t> payload;
+    append_u32(payload, 0U);
+    append_u32(payload, 1U);
+    append_u32(payload, 3U);
+    append_u32(payload, 3U);
+    append_u32(payload, 5U);
+    append_u16(payload, 0U);
+    append_u16(payload, 1U);
+    append_u16(payload, 2U);
+    return payload;
+}
+
 std::vector<std::uint8_t> make_dff(std::uint32_t face_type = 0U) {
     std::vector<std::uint8_t> geometry_payload;
     append(geometry_payload, chunk(1U, make_geometry_struct()));
@@ -203,6 +234,31 @@ int main() {
         }
     } else {
         ok &= expect(false, "multi-split geometry chunk should be present");
+    }
+
+
+    std::vector<std::uint8_t> native_geometry_payload;
+    append(native_geometry_payload, chunk(1U, make_native_geometry_struct()));
+    append(native_geometry_payload, chunk(3U, chunk(0x50EU, make_native_bin_mesh())));
+    const auto native_dff = chunk(16U, chunk(15U, native_geometry_payload));
+    const auto native_parsed = colgen::dff::parse_dff_chunks(native_dff);
+    const auto* native_chunk = find_geometry(native_parsed);
+    if (native_chunk != nullptr) {
+        const auto native_decoded = colgen::dff::decode_geometry(*native_chunk, native_dff);
+        ok &= expect(native_decoded.error == colgen::dff::ParseError::UnsupportedNativeGeometry,
+                     "native vertex payload must remain explicitly unsupported");
+        ok &= expect(native_decoded.geometry.has_bin_mesh &&
+                     native_decoded.geometry.bin_mesh_indices_present,
+                     "native BinMesh metadata and 16-bit indices should still be decoded");
+        if (!native_decoded.geometry.bin_mesh_splits.empty()) {
+            ok &= expect(native_decoded.geometry.bin_mesh_splits[0].indices.size() == 3U &&
+                         native_decoded.geometry.bin_mesh_splits[0].material_index == 5U,
+                         "native BinMesh split indices and material should be retained");
+        } else {
+            ok &= expect(false, "native BinMesh split should be retained");
+        }
+    } else {
+        ok &= expect(false, "native geometry chunk should be present");
     }
 
     colgen::dff::GeometryLimits tiny_limits;
