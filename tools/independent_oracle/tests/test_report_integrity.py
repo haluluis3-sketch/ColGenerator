@@ -189,6 +189,7 @@ class ReleaseGateTests(unittest.TestCase):
     def test_repeated_merge_is_deterministic(self):
         self.assertEqual(0, self.run_merge())
         first = self.output_path.read_bytes()
+        self.output_path.unlink()
         self.assertEqual(0, self.run_merge())
         self.assertEqual(first, self.output_path.read_bytes())
 
@@ -258,6 +259,30 @@ class ReleaseGateTests(unittest.TestCase):
         self.write_reports(json.loads(self.host_path.read_text()), android)
         with self.assertRaises(SystemExit):
             self.run_merge()
+
+    def test_execution_identity_is_checked_even_when_intake_is_blocked(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        host["stages"]["dff_intake"] = {"status": "BLOCKED"}
+        android["execution_id"] = "stale-run"
+        self.write_reports(host, android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_EXECUTION_IDENTITY" for x in result["differences"]))
+
+    def test_unknown_severity_fails_closed(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        host["differences"] = [{"code": "ODD", "severity": "MAYBE"}]
+        self.write_reports(host, json.loads(self.android_path.read_text()))
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("FAIL", result["release_gate"]["status"])
+
+    def test_merge_refuses_to_overwrite_existing_report(self):
+        self.output_path.write_text("keep", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.run_merge()
+        self.assertEqual("keep", self.output_path.read_text(encoding="utf-8"))
 
     def test_unknown_schema_is_rejected(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))

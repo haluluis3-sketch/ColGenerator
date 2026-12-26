@@ -596,8 +596,12 @@ def main() -> int:
             item.get("mandatory") and item.get("status") in {"UNSUPPORTED", "UNAVAILABLE"}
             for item in dff_diff.field_coverage
         )
+        identity_dff_failed = any(
+            item.get("code") == "DIFF_FIXTURE_IDENTITY"
+            for item in identity_diff.differences
+        )
         report["stages"]["independent_dff"] = {
-            "status": "FAIL" if dff_diff.differences else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
+            "status": "FAIL" if dff_diff.differences or identity_dff_failed else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
             "geometry_count": len(reference_dff.geometries),
             "atomic_count": len(reference_dff.atomics),
@@ -618,8 +622,12 @@ def main() -> int:
             item.get("mandatory") and item.get("status") in {"UNSUPPORTED", "UNAVAILABLE"}
             for item in col_diff.field_coverage
         )
+        identity_col_failed = any(
+            item.get("code") == "DIFF_COL3_IDENTITY"
+            for item in identity_diff.differences
+        )
         report["stages"]["independent_col3"] = {
-            "status": "FAIL" if col_diff.differences else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
+            "status": "FAIL" if col_diff.differences or identity_col_failed else "NOT_VERIFIED" if unsupported_mandatory else "PASS",
             "reference": f"rwfury=={RW_FURY_VERSION}",
             "byte_size": len(col3_bytes),
             "sha256": col3_sha,
@@ -683,6 +691,9 @@ def main() -> int:
             else "One or more critical differential mismatches or parser failures remain unresolved."
         ),
     }
+    if args.report.exists():
+        raise SystemExit(f"refusing to overwrite existing oracle report: {args.report}")
+    args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
         "rwfury_version": RW_FURY_VERSION,

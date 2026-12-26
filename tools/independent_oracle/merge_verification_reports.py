@@ -82,20 +82,21 @@ def main() -> int:
             "Host and Android reports were not built from the same commit.",
         ))
     host_intake = host["stages"].get("dff_intake", {})
-    if isinstance(host_intake, dict) and host_intake.get("status") == "PASS":
-        host_execution = host.get("execution_id")
-        android_execution = android.get("execution_id")
+    host_execution = host.get("execution_id")
+    android_execution = android.get("execution_id")
+    intake_passed = isinstance(host_intake, dict) and host_intake.get("status") == "PASS"
+    if intake_passed or host_execution or android_execution:
         if not isinstance(host_execution, str) or not host_execution:
             merged["differences"].append(mismatch(
                 "DIFF_MISSING_EXECUTION_ID", "$.execution_id",
                 "non-empty deterministic execution identity", host_execution,
-                "Host report claims DFF intake PASS without an execution identity.",
+                "Host report is missing the execution identity required to correlate lanes.",
             ))
         if not isinstance(android_execution, str) or not android_execution:
             merged["differences"].append(mismatch(
                 "DIFF_MISSING_EXECUTION_ID", "$.execution_id",
                 "non-empty deterministic execution identity", android_execution,
-                "Android report does not carry the host execution identity.",
+                "Android report is missing the host execution identity.",
             ))
         elif isinstance(host_execution, str) and host_execution != android_execution:
             merged["differences"].append(mismatch(
@@ -123,9 +124,12 @@ def main() -> int:
             statuses[name] = "FAIL"
         else:
             statuses[name] = status
+    allowed_severities = {"CRITICAL", "WARNING", "INFO"}
     critical_differences = [
         item for item in merged["differences"]
-        if not isinstance(item, dict) or item.get("severity", "CRITICAL") == "CRITICAL"
+        if not isinstance(item, dict)
+        or item.get("severity", "CRITICAL") not in allowed_severities
+        or item.get("severity", "CRITICAL") == "CRITICAL"
     ]
     if any(status == "FAIL" for status in statuses.values()) or critical_differences:
         gate = "FAIL"
@@ -139,6 +143,8 @@ def main() -> int:
         message = "Required verification evidence is incomplete: " + ", ".join(blocked)
 
     merged["release_gate"] = {"status": gate, "message": message}
+    if args.output.exists():
+        raise SystemExit(f"refusing to overwrite existing verification report: {args.output}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"release_gate": gate, "stages": statuses, "difference_count": len(merged["differences"])}, indent=2))

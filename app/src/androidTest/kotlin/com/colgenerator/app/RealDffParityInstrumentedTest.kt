@@ -278,7 +278,7 @@ class RealDffParityInstrumentedTest {
                         "android_runtime",
                         JSONObject()
                             .put("status", runtimeStatus)
-                            .put("contract_version", "colgen-contract-v0.2.0")
+                            .put("native_contract_version", "colgen-contract-v0.2.0")
                             .put("details", details)
                     )
                     .put(
