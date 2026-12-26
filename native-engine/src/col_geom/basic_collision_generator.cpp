@@ -495,6 +495,8 @@ BasicCollisionResult generate_basic_collision(
                 feature.surface_component_ids.begin(), feature.surface_component_ids.end());
         }
     }
+    const bool has_protected_openings =
+        protect_all_components || !protected_surface_components.empty();
 
     for (const auto& entry : components) {
         const auto& component = entry.second;
@@ -681,10 +683,10 @@ BasicCollisionResult generate_basic_collision(
         });
     if (has_warning && result.diagnostics.status == ValidationStatus::Valid)
         result.diagnostics.status = ValidationStatus::ValidWithWarnings;
-    if (protect_openings) {
+    if (has_protected_openings) {
         add_error(result.diagnostics, "WARN_COLGEN_OPENINGS_PRESERVED_AS_MESH",
-            "Known protected openings forced conservative triangle-mesh output",
-            ErrorSeverity::Warning, "M06 structural analysis now validates protected openings before COL serialization");
+            "Collision components containing protected openings were preserved as triangle meshes",
+            ErrorSeverity::Warning, "Unrelated closed convex components may still use primitives; aperture-owning components remain mesh");
         if (result.diagnostics.status == ValidationStatus::Valid)
             result.diagnostics.status = ValidationStatus::ValidWithWarnings;
     }
