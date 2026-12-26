@@ -189,6 +189,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
           host_path = Path("artifacts/host/real-dff-verification.json")
           output = Path("build/android-verification.json")
@@ -208,7 +209,7 @@ jobs:
                   "message": "Android runtime did not execute; DFF parity cannot be claimed."
               }
               engine = dict(host.get("engine", {}))
-              engine["commit"] = "${EXPECTED_SHA}"
+              engine["commit"] = os.environ["EXPECTED_SHA"]
               report = {
                   "schema": "colgen.verification.v1",
                   "fixture": dict(host.get("fixture", {})),
