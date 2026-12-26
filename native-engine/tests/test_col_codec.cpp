@@ -92,6 +92,40 @@ void quant() {
     assert(!bad.within_range&&bad.overflow_vertex_count==1);
 }
 
+void rejects_quantization_collapsed_faces() {
+    auto m=sample(ColTargetFormat::Col3);
+    m.bounds_min={-1,-1,-1};
+    m.bounds_max={1,1,1};
+    m.bounds_center={0,0,0};
+    m.bounds_radius=2;
+    m.vertices={{0,0,0},{0.001,0,0},{0,0.001,0}};
+    m.faces={{0,1,2,{1,0,0,0}}};
+
+    const auto face_report=col::evaluate_face_quantization(m.vertices,m.faces);
+    assert(!face_report.topology_preserved);
+    assert(face_report.source_degenerate_face_count==0);
+    assert(face_report.quantized_degenerate_face_count==1);
+    assert(face_report.flipped_face_count==0);
+
+    const auto write=col::write_col_model(m);
+    assert(!write.ok);
+    assert(!write.diagnostics.errors.empty());
+    assert(write.diagnostics.errors.back().id=="ERR_COL_FACE_QUANTIZATION");
+}
+
+void rejects_collapsed_shadow_faces() {
+    auto m=sample(ColTargetFormat::Col3);
+    m.shadow_vertices={{0,0,0},{0.001,0,0},{0,0.001,0}};
+    m.shadow_faces={{0,1,2,{4,0,0,0}}};
+    const auto report=col::evaluate_face_quantization(m.shadow_vertices,m.shadow_faces);
+    assert(!report.topology_preserved);
+    assert(report.quantized_degenerate_face_count==1);
+    const auto write=col::write_col_model(m);
+    assert(!write.ok);
+    assert(!write.diagnostics.errors.empty());
+    assert(write.diagnostics.errors.back().id=="ERR_COL_SHADOW_FACE_QUANTIZATION");
+}
+
 void rejects() {
     auto m=sample(ColTargetFormat::Col3);
     auto w=col::write_col_model(m);
@@ -172,6 +206,8 @@ int main() {
     header_layout(ColTargetFormat::Col2);
     header_layout(ColTargetFormat::Col3);
     quant();
+    rejects_quantization_collapsed_faces();
+    rejects_collapsed_shadow_faces();
     rejects();
     rejects_legacy_mispacked_header();
     shadow_roundtrip();
