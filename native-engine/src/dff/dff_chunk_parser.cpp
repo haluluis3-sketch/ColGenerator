@@ -14,7 +14,9 @@ constexpr std::uint32_t kChunkMaterial = 7;
 constexpr std::uint32_t kChunkMaterialList = 8;
 constexpr std::uint32_t kChunkFrameList = 14;
 constexpr std::uint32_t kChunkGeometry = 15;
+constexpr std::uint32_t kChunkCamera = 5;
 constexpr std::uint32_t kChunkClump = 16;
+constexpr std::uint32_t kChunkLight = 18;
 constexpr std::uint32_t kChunkAtomic = 20;
 constexpr std::uint32_t kChunkGeometryList = 26;
 constexpr std::size_t kHeaderSize = 12;
@@ -28,6 +30,8 @@ bool is_container(std::uint32_t type) noexcept {
         case kChunkFrameList:
         case kChunkGeometry:
         case kChunkClump:
+        case kChunkLight:
+        case kChunkCamera:
         case kChunkAtomic:
         case kChunkGeometryList:
             return true;
