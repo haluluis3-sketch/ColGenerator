@@ -286,11 +286,22 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
                                "GEOMETRY vertex, triangle, morph-target, or UV-set count exceeds limits.");
     }
-    if ((geometry.flags & kFlagTextured) != 0U && geometry.uv_set_count == 0U) {
+    const std::uint8_t declared_uv_sets = geometry.uv_set_count;
+    const bool has_single_uv_set = (geometry.flags & kFlagTextured) != 0U;
+    const bool has_multiple_uv_sets = (geometry.flags & kFlagTextured2) != 0U;
+    if (has_single_uv_set && has_multiple_uv_sets) {
+        geometry.uv_set_count = 2U;  // rwparser reads one TEXTURED set plus one TEXTURED2 set.
+    } else if (has_single_uv_set) {
         geometry.uv_set_count = 1U;
-    }
-    if ((geometry.flags & (kFlagTextured | kFlagTextured2)) == 0U) {
+    } else if (has_multiple_uv_sets) {
+        geometry.uv_set_count = declared_uv_sets;
+    } else {
         geometry.uv_set_count = 0U;
+    }
+    if (geometry.uv_set_count > limits.max_uv_sets ||
+        (has_multiple_uv_sets && declared_uv_sets == 0U)) {
+        return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
+                               "GEOMETRY UV-set count is invalid or exceeds configured limits.");
     }
     if (geometry.native_geometry) {
         // The native platform payload has a different vertex layout and must not
@@ -444,72 +455,66 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                    "BinMesh header is invalid or exceeds configured limits.");
         }
         geometry.bin_mesh_face_type = face_type;
-        std::size_t split_header_bytes = 0;
-        if (!checked_product(split_count, 8U, split_header_bytes) ||
-            !mesh_cursor.can_read(split_header_bytes)) {
-            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                   "BinMesh split headers exceed plugin bounds.");
-        }
-
+        geometry.bin_mesh_indices_present = mesh_cursor.position != mesh_cursor.end;
+        const std::size_t index_width = geometry.native_geometry ? 2U : 4U;
         geometry.bin_mesh_splits.reserve(split_count);
-        std::size_t declared_indices = 0;
+        std::size_t declared_indices = 0U;
+
+        // RenderWare stores each split header immediately followed by that
+        // split's index array; do not batch all headers ahead of all indices.
         for (std::uint32_t split_index = 0; split_index < split_count; ++split_index) {
             MeshSplit split;
-            std::uint32_t index_count = 0;
-            if (!mesh_cursor.read_u32(index_count) || !mesh_cursor.read_u32(split.material_index) ||
+            std::uint32_t index_count = 0U;
+            if (!mesh_cursor.read_u32(index_count) ||
+                !mesh_cursor.read_u32(split.material_index) ||
                 index_count > limits.max_indices - declared_indices) {
                 return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
                                        "BinMesh split index count is invalid.");
             }
             declared_indices += index_count;
-            split.indices.resize(index_count);
-            geometry.bin_mesh_splits.push_back(std::move(split));
-        }
-        if (declared_indices != total_indices) {
-            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                   "BinMesh totalIndices does not match the sum of split counts.");
-        }
 
-        const std::size_t index_width = geometry.native_geometry ? 2U : 4U;
-        std::size_t index_bytes = 0;
-        if (!checked_product(total_indices, index_width, index_bytes)) {
-            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                   "BinMesh index byte count overflows.");
-        }
-        geometry.bin_mesh_indices_present = mesh_cursor.position == mesh_cursor.end
-            ? false : true;
-        if (!geometry.bin_mesh_indices_present) {
-            if (!geometry.native_geometry || total_indices != 0U) {
-                return geometry_failure(ParseError::MissingBinMeshData, mesh_cursor.position,
-                                       "BinMesh index payload is missing for a non-native geometry.");
-            }
-        } else if (!mesh_cursor.can_read(index_bytes) || mesh_cursor.position + index_bytes != mesh_cursor.end) {
-            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                   "BinMesh index payload length does not match totalIndices.");
-        }
-
-        if (geometry.bin_mesh_indices_present) {
-            for (MeshSplit& split : geometry.bin_mesh_splits) {
-                for (std::size_t i = 0; i < split.indices.size(); ++i) {
-                    std::uint32_t index = 0;
+            if (geometry.bin_mesh_indices_present) {
+                std::size_t index_bytes = 0U;
+                if (!checked_product(index_count, index_width, index_bytes) ||
+                    !mesh_cursor.can_read(index_bytes)) {
+                    return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
+                                           "BinMesh split index array exceeds plugin bounds.");
+                }
+                split.indices.reserve(index_count);
+                for (std::uint32_t i = 0; i < index_count; ++i) {
+                    std::uint32_t index = 0U;
                     if (index_width == 2U) {
-                        std::uint16_t short_index = 0;
+                        std::uint16_t short_index = 0U;
                         if (!mesh_cursor.read_u16(short_index)) {
                             return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                                   "BinMesh index data is truncated.");
+                                                   "BinMesh 16-bit index is truncated.");
                         }
                         index = short_index;
                     } else if (!mesh_cursor.read_u32(index)) {
                         return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
-                                               "BinMesh index data is truncated.");
+                                               "BinMesh 32-bit index is truncated.");
                     }
                     if (index >= geometry.vertex_count) {
-                        return geometry_failure(ParseError::BinMeshIndexOutOfRange, mesh_cursor.position - index_width,
+                        return geometry_failure(ParseError::BinMeshIndexOutOfRange,
+                                               mesh_cursor.position - index_width,
                                                "BinMesh index references a vertex outside vertexCount.");
                     }
-                    split.indices[i] = index;
+                    split.indices.push_back(index);
                 }
+            } else if (index_count != 0U) {
+                return geometry_failure(ParseError::MissingBinMeshData, mesh_cursor.position,
+                                       "BinMesh declares indices but its index payload is absent.");
             }
+            geometry.bin_mesh_splits.push_back(std::move(split));
+        }
+
+        if (declared_indices != total_indices) {
+            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
+                                   "BinMesh totalIndices does not match the sum of split counts.");
+        }
+        if (mesh_cursor.position != mesh_cursor.end) {
+            return geometry_failure(ParseError::InvalidBinMesh, mesh_cursor.position,
+                                   "BinMesh contains trailing or unaccounted payload bytes.");
         }
 
         if (geometry.bin_mesh_indices_present) {
@@ -520,6 +525,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                                "Triangle-list BinMesh split index count is not divisible by three.");
                     }
                     for (std::size_t i = 0; i < split.indices.size(); i += 3U) {
+                        if (geometry.bin_mesh_triangles.size() >= limits.max_triangles) {
+                            return geometry_failure(ParseError::GeometryLimitExceeded, bin_mesh->header_offset,
+                                                   "Decoded BinMesh triangle count exceeds configured limits.");
+                        }
                         MeshTriangle triangle;
                         triangle.indices[0] = split.indices[i];
                         triangle.indices[1] = split.indices[i + 1U];
@@ -533,6 +542,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                         const std::uint32_t b = (i % 2U == 0U) ? split.indices[i - 1U] : split.indices[i - 2U];
                         const std::uint32_t c = split.indices[i];
                         if (a == b || b == c || a == c) continue;
+                        if (geometry.bin_mesh_triangles.size() >= limits.max_triangles) {
+                            return geometry_failure(ParseError::GeometryLimitExceeded, bin_mesh->header_offset,
+                                                   "Decoded BinMesh triangle count exceeds configured limits.");
+                        }
                         MeshTriangle triangle;
                         triangle.indices[0] = a;
                         triangle.indices[1] = b;
