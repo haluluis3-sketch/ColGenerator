@@ -139,10 +139,16 @@ void test_mixed_component_surfaces_fall_back_to_faces() {
     assert(out.ok);
     assert(out.generated_boxes == 0U && out.generated_spheres == 0U);
     assert(out.generated_faces == g.triangles.size());
-    assert(out.col_model.faces[0].surface.material ==
-           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid));
-    assert(out.col_model.faces[1].surface.material ==
-           static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalGate));
+    std::size_t wood_faces = 0U;
+    std::size_t metal_faces = 0U;
+    for (const auto& face : out.col_model.faces) {
+        if (face.surface.material == static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::WoodSolid))
+            ++wood_faces;
+        if (face.surface.material == static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalGate))
+            ++metal_faces;
+    }
+    assert(wood_faces == 6U);
+    assert(metal_faces == 6U);
 }
 
 void test_sphere_primitive_roundtrip() {
