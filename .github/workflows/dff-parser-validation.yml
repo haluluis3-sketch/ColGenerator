@@ -57,6 +57,7 @@ jobs:
           colgen_dff_geometry_decoder_tests
           colgen_dff_document_model_tests
           colgen_dff_collision_pipeline_tests
+          colgen_dff_geometry_intake_tests
 
       - name: Run DFF parser tests with ASan and UBSan
         env:
