@@ -156,10 +156,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          cores: 4
-          ram-size: 4096M
-          emulator-boot-timeout: 900
-          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
+          cores: 2
+          ram-size: 2048M
+          emulator-boot-timeout: 1200
+          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -no-metrics"
           script: |
             set -euo pipefail
             adb devices -l
@@ -180,6 +180,53 @@ jobs:
             fi
             if [[ "${test_status}" -ne 0 ]]; then exit "${test_status}"; fi
             if [[ "${report_status}" -ne 0 ]]; then exit "${report_status}"; fi
+
+      - name: Ensure Android verification report exists
+        if: always()
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          host_path = Path("artifacts/host/real-dff-verification.json")
+          output = Path("build/android-verification.json")
+          if output.exists() and output.stat().st_size:
+              report = json.loads(output.read_text(encoding="utf-8"))
+              if report.get("schema") != "colgen.verification.v1":
+                  raise SystemExit("Android report schema is invalid")
+          else:
+              host = json.loads(host_path.read_text(encoding="utf-8"))
+              stages = dict(host.get("stages", {}))
+              stages["android_runtime"] = {
+                  "status": "BLOCKED",
+                  "message": "Android emulator or instrumentation did not produce a runtime report."
+              }
+              stages["android_dff_parity"] = {
+                  "status": "BLOCKED",
+                  "message": "Android runtime did not execute; DFF parity cannot be claimed."
+              }
+              engine = dict(host.get("engine", {}))
+              engine["commit"] = "${EXPECTED_SHA}"
+              report = {
+                  "schema": "colgen.verification.v1",
+                  "fixture": dict(host.get("fixture", {})),
+                  "engine": engine,
+                  "stages": stages,
+                  "differences": list(host.get("differences", [])),
+                  "release_gate": {
+                      "status": "BLOCKED",
+                      "message": "Android report generated without runtime evidence."
+                  }
+              }
+              output.parent.mkdir(parents=True, exist_ok=True)
+              output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+          PY
+
+      - name: Validate Android verification report artifact
+        if: always()
+        run: python -m json.tool build/android-verification.json >/dev/null
 
       - name: Upload Android verification report
         if: always()
