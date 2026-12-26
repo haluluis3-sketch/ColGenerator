@@ -1,7 +1,9 @@
 #include "colgen/geometry_lifecycle.hpp"
 
 #include <cassert>
+#include <cctype>
 #include <string>
+#include <type_traits>
 
 using namespace colgen;
 
@@ -21,12 +23,33 @@ CanonicalGeometry fixture() {
     return geometry;
 }
 
-void test_source_is_immutable_and_working_is_independent() {
-    const auto source = geometry::make_source_geometry(
-        fixture(), geometry::SourceDescriptor{"fixture.dff", "external-sha256-if-known", 128, 0x1803ffffu});
-    const auto original_fingerprint = source.content_fingerprint();
-    auto working = geometry::make_working_geometry(source);
+geometry::SourceGeometry make_source(const CanonicalGeometry& geometry) {
+    return geometry::make_source_geometry(
+        geometry, geometry::SourceDescriptor{"fixture.dff", std::string(64, 'a'), 128, 0x1803ffffu});
+}
 
+DiagnosticLog valid_diagnostics(const CanonicalGeometry& geometry) {
+    DiagnosticLog diagnostics{};
+    diagnostics.status = geometry.validation_status;
+    diagnostics.level = geometry.validation_level;
+    return diagnostics;
+}
+
+void append_final_validation(geometry::WorkingGeometry& working) {
+    const auto output = working.geometry;
+    const auto diagnostics = valid_diagnostics(output);
+    assert(geometry::append_operation(working, geometry::OperationKind::Validation,
+        "final_geometry_validation", "{\"level\":2,\"status\":\"valid\"}", output, diagnostics));
+}
+
+void test_source_is_immutable_and_working_is_independent() {
+    static_assert(!std::is_move_constructible_v<geometry::SourceGeometry>);
+    const auto source = make_source(fixture());
+    const auto original_fingerprint = source.content_fingerprint();
+    assert(original_fingerprint.size() == 64);
+    for (const unsigned char ch : original_fingerprint) assert(std::isxdigit(ch) != 0);
+
+    auto working = geometry::make_working_geometry(source);
     working.geometry.vertices[0].x = 5.0;
     assert(source.geometry().vertices[0].x == 0.0);
     assert(source.content_fingerprint() == original_fingerprint);
@@ -35,35 +58,44 @@ void test_source_is_immutable_and_working_is_independent() {
     assert(working.transform_state == geometry::TransformState::Unresolved);
 }
 
-void test_fingerprint_covers_normals_and_frame_transforms() {
-    auto a = fixture();
+void test_fingerprint_covers_geometry_and_metadata_arrays() {
+    const auto a = fixture();
     auto b = fixture();
     b.normals[0].z = 0.5;
-    assert(geometry::compute_geometry_fingerprint(a) !=
-           geometry::compute_geometry_fingerprint(b));
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 
     b = fixture();
     b.frames.push_back(FrameNode{});
     b.frames[0].local_transform.m[12] = 2.0;
-    assert(geometry::compute_geometry_fingerprint(a) !=
-           geometry::compute_geometry_fingerprint(b));
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.triangle_material_indices.push_back(99);
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.triangle_component_ids.push_back(99);
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.topology.has_open_boundaries = true;
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 }
 
-void test_operation_history_is_linked_and_deterministic() {
-    const auto source = geometry::make_source_geometry(fixture(), geometry::SourceDescriptor{});
+void test_operation_history_and_processing_state_are_deterministic() {
+    const auto source = make_source(fixture());
     auto first = geometry::make_working_geometry(source);
     auto second = geometry::make_working_geometry(source);
-    DiagnosticLog validation{};
-    validation.status = ValidationStatus::Valid;
-    validation.level = ValidationLevel::L2_GeometricIntegrity;
-
     auto output = first.geometry;
     output.vertices[0].x = 0.25;
-    std::string error;
-    assert(geometry::append_operation(first, geometry::OperationKind::Repair,
-        "conservative_vertex_adjustment", "{\"distance\":0.25}", output, validation, &error));
-    assert(geometry::append_operation(second, geometry::OperationKind::Repair,
-        "conservative_vertex_adjustment", "{\"distance\":0.25}", output, validation));
+    const auto diagnostics = valid_diagnostics(output);
+
+    assert(geometry::append_operation(first, geometry::OperationKind::Transform,
+        "resolve_atomic_transform", "{\"matrix\":\"fixture\"}", output, diagnostics,
+        nullptr, geometry::CoordinateSpace::ModelLocal, geometry::TransformState::Applied));
+    assert(geometry::append_operation(second, geometry::OperationKind::Transform,
+        "resolve_atomic_transform", "{\"matrix\":\"fixture\"}", output, diagnostics,
+        nullptr, geometry::CoordinateSpace::ModelLocal, geometry::TransformState::Applied));
 
     assert(first.operation_history.size() == 1);
     const auto& record = first.operation_history.front();
@@ -73,19 +105,68 @@ void test_operation_history_is_linked_and_deterministic() {
     assert(record.output_fingerprint == first.content_fingerprint);
     assert(first.revision_id == record.revision_after);
     assert(first.geometry.vertices[0].x == 0.25);
+    assert(first.coordinate_space == geometry::CoordinateSpace::ModelLocal);
+    assert(first.transform_state == geometry::TransformState::Applied);
+
+    append_final_validation(first);
+    append_final_validation(second);
+    const auto collision = geometry::make_collision_geometry(first, ValidationStatus::Valid,
+        ValidationLevel::L2_GeometricIntegrity);
+    assert(collision.has_value());
+    assert(collision->operation_history.size() == 2);
+    assert(collision->coordinate_space == geometry::CoordinateSpace::ModelLocal);
+    assert(collision->transform_state == geometry::TransformState::Applied);
 }
 
-void test_operation_rejects_noncanonical_parameters_and_invalid_final_output() {
-    const auto source = geometry::make_source_geometry(fixture(), geometry::SourceDescriptor{});
+void test_invalid_json_and_mismatched_validation_are_rejected_without_mutation() {
+    const auto source = make_source(fixture());
     auto working = geometry::make_working_geometry(source);
-    DiagnosticLog validation{};
-    std::string error;
+    const auto original_revision = working.revision_id;
+    const auto original_fingerprint = working.content_fingerprint;
+    auto output = working.geometry;
+    auto diagnostics = valid_diagnostics(output);
+
     assert(!geometry::append_operation(working, geometry::OperationKind::Repair,
-        "repair", "distance=0.1", working.geometry, validation, &error));
-    assert(!error.empty());
-    assert(!geometry::make_collision_geometry(working, ValidationStatus::Invalid,
-        ValidationLevel::L4_NumericalAccuracy).has_value());
+        "repair", "distance=0.1", output, diagnostics));
+    assert(!geometry::append_operation(working, geometry::OperationKind::Repair,
+        "repair", "{\"distance\":}", output, diagnostics));
+    assert(!geometry::append_operation(working, geometry::OperationKind::Repair,
+        "repair", "{\"distance\":01}", output, diagnostics));
+    assert(!geometry::append_operation(working, geometry::OperationKind::Repair,
+        "repair", "[1,2,3]", output, diagnostics));
+
+    auto mismatched = diagnostics;
+    mismatched.level = ValidationLevel::L4_NumericalAccuracy;
+    assert(!geometry::append_operation(working, geometry::OperationKind::Validation,
+        "validation", "{\"level\":4}", output, mismatched));
+
+    assert(working.operation_history.empty());
+    assert(working.revision_id == original_revision);
+    assert(working.content_fingerprint == original_fingerprint);
+}
+
+void test_collision_requires_recorded_validation_and_intact_provenance() {
+    const auto source = make_source(fixture());
+    auto working = geometry::make_working_geometry(source);
+
+    assert(!geometry::make_collision_geometry(working, ValidationStatus::Valid,
+        ValidationLevel::L2_GeometricIntegrity).has_value());
+
+    append_final_validation(working);
     assert(geometry::make_collision_geometry(working, ValidationStatus::Valid,
+        ValidationLevel::L2_GeometricIntegrity).has_value());
+
+    auto modified_geometry = working;
+    modified_geometry.geometry.vertices[0].x += 0.5;
+    assert(!geometry::make_collision_geometry(modified_geometry, ValidationStatus::Valid,
+        ValidationLevel::L2_GeometricIntegrity).has_value());
+
+    auto modified_history = working;
+    modified_history.operation_history.back().operation_name = "forged_validation";
+    assert(!geometry::make_collision_geometry(modified_history, ValidationStatus::Valid,
+        ValidationLevel::L2_GeometricIntegrity).has_value());
+
+    assert(!geometry::make_collision_geometry(working, ValidationStatus::Valid,
         ValidationLevel::L4_NumericalAccuracy).has_value());
 }
 
@@ -93,8 +174,9 @@ void test_operation_rejects_noncanonical_parameters_and_invalid_final_output() {
 
 int main() {
     test_source_is_immutable_and_working_is_independent();
-    test_fingerprint_covers_normals_and_frame_transforms();
-    test_operation_history_is_linked_and_deterministic();
-    test_operation_rejects_noncanonical_parameters_and_invalid_final_output();
+    test_fingerprint_covers_geometry_and_metadata_arrays();
+    test_operation_history_and_processing_state_are_deterministic();
+    test_invalid_json_and_mismatched_validation_are_rejected_without_mutation();
+    test_collision_requires_recorded_validation_and_intact_provenance();
     return 0;
 }
