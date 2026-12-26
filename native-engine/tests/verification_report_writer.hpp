@@ -164,7 +164,7 @@ inline bool write_dff_canonical(const std::string& path,
     return static_cast<bool>(out);
 }
 
-inline bool write_col3_canonical(const std::string& path, const ColModel& model) {
+inline bool write_col3_canonical(const std::string& path, const col::ColModel& model) {
     std::ofstream out(path, std::ios::binary);
     if (!out) return false;
     out << std::setprecision(17);
@@ -184,7 +184,7 @@ inline bool write_col3_canonical(const std::string& path, const ColModel& model)
     out << "],\"faces\":[";
     for (std::size_t i = 0; i < model.faces.size(); ++i) {
         if (i) out << ',';
-        const ColFace& face = model.faces[i];
+        const col::ColFace& face = model.faces[i];
         out << '[' << face.a << ',' << face.b << ',' << face.c << ','
             << static_cast<unsigned int>(face.surface.material) << ','
             << static_cast<unsigned int>(face.surface.flag) << ','
