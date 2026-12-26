@@ -144,6 +144,45 @@ void test_nested_disconnected_surfaces_are_not_inferred_as_apertures() {
     assert(analysis.protected_regions.empty());
 }
 
+void test_opening_protection_is_scoped_to_owning_surface_component() {
+    auto input = make_doorway_annulus();
+    const std::uint32_t vertex_offset =
+        static_cast<std::uint32_t>(input.vertices.size());
+    input.vertices.insert(input.vertices.end(), {
+        {4.0, -1.0, 0.0}, {6.0, -1.0, 0.0},
+        {6.0,  1.0, 0.0}, {4.0,  1.0, 0.0},
+        {4.0, -1.0, 2.0}, {6.0, -1.0, 2.0},
+        {6.0,  1.0, 2.0}, {4.0,  1.0, 2.0}
+    });
+    const std::vector<colgen::TriangleIndices> closed_box{
+        {0U,2U,1U}, {0U,3U,2U}, {4U,5U,6U}, {4U,6U,7U},
+        {0U,1U,5U}, {0U,5U,4U}, {2U,3U,7U}, {2U,7U,6U},
+        {0U,4U,7U}, {0U,7U,3U}, {1U,2U,6U}, {1U,6U,5U}
+    };
+    for (const auto& triangle : closed_box) {
+        input.triangles.push_back({
+            triangle.i0 + vertex_offset,
+            triangle.i1 + vertex_offset,
+            triangle.i2 + vertex_offset
+        });
+    }
+    // Both shells share one source Geometry/Atomic owner but are edge-disconnected.
+    input.triangle_component_ids.assign(input.triangles.size(), 0U);
+
+    const auto reconstruction = colgen::geom::reconstruct_geometry(input);
+    assert(reconstruction.reconstructed_ok);
+    const auto generated =
+        colgen::col_geom::generate_basic_collision(reconstruction.geometry);
+    assert(generated.ok);
+    assert(generated.structural_analysis.ok);
+    assert(generated.structural_analysis.protected_regions.size() == 1U);
+    assert(generated.structural_analysis.protected_regions.front().surface_component_ids.size() == 1U);
+    assert(generated.structural_validation.passed);
+    assert(generated.generated_faces == 8U);
+    assert(generated.generated_boxes == 1U);
+    assert(generated.generated_spheres == 0U);
+}
+
 void test_open_collision_model_passes_and_invalid_input_fails() {
     const auto analysis =
         colgen::spatial::analyze_structural_geometry(reconstruct_doorway());
@@ -291,6 +330,7 @@ int main() {
     test_face_probe_margin_is_respected();
     test_nested_disconnected_surfaces_are_not_inferred_as_apertures();
     test_basic_collision_generator_enforces_detected_opening();
+    test_opening_protection_is_scoped_to_owning_surface_component();
     test_open_collision_model_passes_and_invalid_input_fails();
     return 0;
 }
