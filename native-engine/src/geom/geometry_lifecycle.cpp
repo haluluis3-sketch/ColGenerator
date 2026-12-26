@@ -274,7 +274,7 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
     for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
         const auto& record = working.operation_history[i];
         const auto sequence = static_cast<std::uint64_t>(i) + 1u;
-        if (record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
+        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||\n            record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
             record.input_fingerprint != expected_fingerprint ||
             record.revision_before != expected_revision ||
             record.coordinate_space_before != expected_space ||
@@ -319,8 +319,11 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         const auto& triangle = geometry.triangles[i];
         hash.integer(triangle.i0); hash.integer(triangle.i1); hash.integer(triangle.i2);
         hash.integer(i < geometry.triangle_material_indices.size() ? geometry.triangle_material_indices[i] : 0u);
-        hash.integer(i < geometry.triangle_component_ids.size() ? geometry.triangle_component_ids[i] : 0u);
     }
+    hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_indices.size()));
+    for (const auto material : geometry.triangle_material_indices) hash.integer(material);
+    hash.integer(static_cast<std::uint64_t>(geometry.triangle_component_ids.size()));
+    for (const auto component : geometry.triangle_component_ids) hash.integer(component);
 
     hash.integer(static_cast<std::uint64_t>(geometry.frames.size()));
     for (const auto& frame : geometry.frames) {
@@ -416,7 +419,7 @@ bool append_operation(WorkingGeometry& working, OperationKind kind,
         return fail("Validation summary does not match output geometry validation metadata");
     }
 
-    const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);\n    const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);\n    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
+    const CoordinateSpace next_coordinate_space = coordinate_space_after.value_or(working.coordinate_space);\n    const TransformState next_transform_state = transform_state_after.value_or(working.transform_state);\n    DiagnosticLog validation_copy = validation;\n    const std::string output_fingerprint = compute_geometry_fingerprint(output_geometry);
     const std::uint64_t sequence = static_cast<std::uint64_t>(working.operation_history.size()) + 1u;
     Sha256 operation_hash;
     operation_hash.string(working.source_id);
