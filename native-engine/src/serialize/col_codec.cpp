@@ -101,8 +101,7 @@ bool serialized_model_matches(const ColModel& source,const ColModel& decoded,
  const std::size_t nul=expected_name.find('\\0');
  if(nul!=std::string::npos) expected_name.resize(nul);
  if(source.model_id!=decoded.model_id||source.format!=decoded.format||
-    expected_name!=decoded.model_name||
-    !std::memcmp(&source.bounds_min,&decoded.bounds_min,sizeof(Vec3f))==0) return false;
+    expected_name!=decoded.model_name) return false;
  const auto same_vec3f=[](const Vec3f& a,const Vec3f& b) {
   return a.x==b.x&&a.y==b.y&&a.z==b.z;
  };
@@ -286,8 +285,32 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  }
  for(const auto& v:m.vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_BOUNDS_CONTAINMENT","A vertex lies outside the declared AABB or bounding sphere.");return r;}
  for(const auto& v:m.shadow_vertices)if(!inside_bounds(v,m)){error(r.diagnostics,"ERR_COL_SHADOW_BOUNDS","A shadow vertex lies outside the declared bounds.");return r;}
- for(const auto& s:m.spheres)if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0){error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;}
- for(const auto& b:m.boxes)if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z){error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;}
+ for(const auto& s:m.spheres) {
+  if(!finite3(s.center)||!std::isfinite(s.radius)||s.radius<0) {
+   error(r.diagnostics,"ERR_COL_SPHERE_INVALID","Invalid sphere record.");return r;
+  }
+  if(!sphere_inside_bounds(s,m)) {
+   error(r.diagnostics,"ERR_COL_SPHERE_BOUNDS","Sphere extent lies outside the declared model AABB or bounding sphere.");return r;
+  }
+ }
+ for(const auto& b:m.boxes) {
+  if(!finite3(b.min)||!finite3(b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z) {
+   error(r.diagnostics,"ERR_COL_BOX_INVALID","Invalid box record.");return r;
+  }
+  if(!box_inside_bounds(b,m)) {
+   error(r.diagnostics,"ERR_COL_BOX_BOUNDS","Box extent lies outside the declared model AABB or bounding sphere.");return r;
+  }
+ }
+ const auto unsupported_face_surface=[](const std::vector<ColFace>& faces) {
+  return std::any_of(faces.begin(),faces.end(),[](const ColFace& face) {
+   return face.surface.flag!=0U||face.surface.brightness!=0U;
+  });
+ };
+ if(unsupported_face_surface(m.faces)||unsupported_face_surface(m.shadow_faces)) {
+  error(r.diagnostics,"ERR_COL_FACE_SURFACE_FIELDS",
+        "COL2/COL3 face records encode material and light only; non-zero face flag or brightness would be lost.");
+  r.diagnostics.status=ValidationStatus::Unsupported;return r;
+ }
  r.quantization=evaluate_vertex_quantization(m.vertices,c.max_quantization_error_eq);
  if(!r.quantization.within_range||!r.quantization.within_tolerance){error(r.diagnostics,"ERR_COL_QUANTIZATION","Vertex quantization is out of range or exceeds E_q tolerance.");r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;}
  r.face_quantization=evaluate_face_quantization(m.vertices,m.faces);
@@ -363,8 +386,15 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  patch32(b,t+12,so);patch32(b,t+16,bo);patch32(b,t+20,0u);
  patch32(b,t+24,vo);patch32(b,t+28,fo);patch32(b,t+32,0u);
  if(v3){patch32(b,t+36,static_cast<std::uint32_t>(m.shadow_faces.size()));patch32(b,t+40,svo);patch32(b,t+44,sfo);}
- if(c.run_readback_validation){auto rb=read_col_buffer(b.data(),b.size());if(!rb.ok||rb.model.spheres.size()!=m.spheres.size()||rb.model.boxes.size()!=m.boxes.size()||rb.model.vertices.size()!=m.vertices.size()||rb.model.faces.size()!=m.faces.size()||rb.model.shadow_vertices.size()!=m.shadow_vertices.size()||rb.model.shadow_faces.size()!=m.shadow_faces.size()){
- error(r.diagnostics,"ERR_COL_READBACK","Serialized buffer failed deterministic read-back validation.",ErrorSeverity::Critical);return r;}}
+ if(c.run_readback_validation) {
+  const auto rb=read_col_buffer(b.data(),b.size());
+  if(!rb.ok||!serialized_model_matches(m,rb.model,r.quantization.allowed_error_eq)) {
+   error(r.diagnostics,"ERR_COL_READBACK",
+         "Serialized buffer did not reproduce model identity, bounds, primitive surfaces, topology, or quantized coordinates.",
+         ErrorSeverity::Critical);
+   return r;
+  }
+ }
  r.ok=true;r.bytes=std::move(b);r.diagnostics.status=c4?ValidationStatus::ValidWithWarnings:ValidationStatus::Valid;
  if(c4)error(r.diagnostics,"WARN_COL4_EXPERIMENTAL","COL4 is experimental and has not been verified against the target runtime.",ErrorSeverity::Warning);
  return r;
@@ -528,6 +558,9 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
      s.radius<0||!getsurf(d,end,sp+i*20+16,s.surface)){
    error(r.diagnostics,"ERR_COL_SPHERE","Invalid or truncated sphere section.");return r;
   }
+  if(!sphere_inside_bounds(s,r.model)) {
+   error(r.diagnostics,"ERR_COL_SPHERE_BOUNDS","Decoded sphere extent lies outside declared model bounds.");return r;
+  }
   r.model.spheres.push_back(s);
  }
  for(std::uint32_t i=0;i<bc;++i){
@@ -536,6 +569,9 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
      !getsurf(d,end,bp+i*28+24,x.surface)||x.min.x>x.max.x||
      x.min.y>x.max.y||x.min.z>x.max.z){
    error(r.diagnostics,"ERR_COL_BOX","Invalid or truncated box section.");return r;
+  }
+  if(!box_inside_bounds(x,r.model)) {
+   error(r.diagnostics,"ERR_COL_BOX_BOUNDS","Decoded box extent lies outside declared model bounds.");return r;
   }
   r.model.boxes.push_back(x);
  }
