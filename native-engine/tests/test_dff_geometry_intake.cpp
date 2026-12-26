@@ -30,9 +30,9 @@ Bytes make_fixture(bool include_normals = true) {
     }
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
     u32(ms,0U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
-    Bytes mls; u32(mls,1U); u32(mls,0xffffffffU);
+    Bytes mls; u32(mls,2U); u32(mls,0xffffffffU); u32(mls,0U);
     Bytes mlp; append(mlp,chunk(1U,mls)); append(mlp,chunk(7U,chunk(1U,ms)));
-    Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,0U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
+    Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,1U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
     Bytes ext; append(ext,chunk(0x50eU,bm));
     Bytes gp; append(gp,chunk(1U,gs)); append(gp,chunk(8U,mlp)); append(gp,chunk(3U,ext));
     Bytes gls; u32(gls,2U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp)); append(glp,chunk(15U,gp));
@@ -103,7 +103,7 @@ int main() {
         ok &= expect(g.triangle_material_indices.size() == 2U &&
             g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U &&
             g.triangle_material_slots.size() == 2U &&
-            g.triangle_material_slots[0] == 0U && g.triangle_material_slots[1] == 0U,
+            g.triangle_material_slots[0] == 1U && g.triangle_material_slots[1] == 1U,
             "Material definition identities and original MaterialList slots are both retained");
         ok &= expect(g.source_struct_triangles.size() == 2U &&
             g.source_bin_mesh_triangles.size() == 2U &&
@@ -114,6 +114,8 @@ int main() {
             g.source_bin_mesh_triangles[0].vertex0 == 0U &&
             g.source_bin_mesh_triangles[0].vertex1 == 1U &&
             g.source_bin_mesh_triangles[0].vertex2 == 2U &&
+            g.source_struct_triangles[0].material_slot == 0U &&
+            g.source_bin_mesh_triangles[0].material_slot == 1U &&
             g.triangles[0].i0 == 0U && g.triangles[0].i1 == 1U && g.triangles[0].i2 == 2U,
             "Both raw topologies are preserved while BinMesh is selected for collision projection");
         ok &= expect(g.bin_mesh_splits.size() == 2U && g.bin_mesh_indices.size() == 6U &&
@@ -125,7 +127,9 @@ int main() {
             g.materials[0].renderware_flags == decoded.document.geometries[0].material_definitions[0].flags &&
             g.materials[0].color_rgba == decoded.document.geometries[0].material_definitions[0].color_rgba &&
             g.materials[0].ambient == decoded.document.geometries[0].material_definitions[0].ambient &&
-            g.geometries[1].first_material == 1U && g.material_slot_to_definition[1] == 1U,
+            g.geometries[0].material_slot_count == 2U &&
+            g.material_slot_to_definition[0] == 0U && g.material_slot_to_definition[1] == 0U &&
+            g.geometries[1].first_material == 1U && g.material_slot_to_definition[3] == 1U,
             "Decoded material properties and per-Geometry slot-to-definition mapping are retained");
         ok &= expect(g.normals.size() == 6U && g.normals[0].z == 1.0 &&
             g.normals[5].z == 1.0, "Decoded morph-target normals are retained");
