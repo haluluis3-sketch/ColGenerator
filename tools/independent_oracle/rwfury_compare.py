@@ -222,6 +222,8 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
     for geometry_index, cpp_geom in enumerate(cpp_geometries[:len(reference.geometries)]):
         ref_geom = reference.geometries[geometry_index]
         base = f"$.geometries[{geometry_index}]"
+        slot_map = cpp_geom["material_slot_to_definition"]
+        aliases_unsupported = material_slots_have_aliases(slot_map, len(cpp_geom["materials"]))
         diff.exact("DIFF_DFF_STRUCTURE", base + ".flags",
                    cpp_geom["flags"], ref_geom.flags, "Geometry flags differ.")
         diff.exact("DIFF_DFF_STRUCTURE", base + ".vertex_count",
@@ -242,40 +244,46 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_TOPOLOGY", base + ".struct_triangles",
                    cpp_struct, ref_struct, "STRUCT triangle order, winding, or material slot differs.")
 
-        cpp_splits = cpp_geom["bin_mesh_splits"]
-        ref_bin_mesh = ref_geom.bin_mesh
-        if (ref_bin_mesh is None) != (len(cpp_splits) == 0):
-            diff.mismatch("DIFF_DFF_BINMESH", base + ".bin_mesh",
-                          len(cpp_splits), None if ref_bin_mesh is None else len(ref_bin_mesh.splits),
-                          "BinMesh presence differs.")
-        elif ref_bin_mesh is not None:
-            diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh.face_type",
-                       cpp_geom["bin_mesh_face_type"], ref_bin_mesh.flags,
-                       "BinMesh face type differs.")
-            diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh.splits.length",
-                       len(cpp_splits), len(ref_bin_mesh.splits),
-                       "BinMesh split count differs.")
-            expanded_triangles: list[list[int]] = []
-            for split_index, (cpp_split, ref_split) in enumerate(
-                zip(cpp_splits, ref_bin_mesh.splits)
-            ):
-                split_path = f"{base}.bin_mesh_splits[{split_index}]"
-                diff.exact("DIFF_DFF_BINMESH", split_path + ".material_slot",
-                           cpp_split["material_slot"], ref_split.material_index,
-                           "BinMesh split material slot differs.")
-                diff.exact("DIFF_DFF_BINMESH", split_path + ".indices",
-                           cpp_split["indices"], ref_split.indices,
-                           "BinMesh source index stream differs.")
-                expanded = expand_bin_mesh_indices(ref_split.indices, ref_bin_mesh.flags)
-                for i in range(0, len(expanded) - 2, 3):
-                    expanded_triangles.append([
-                        expanded[i], expanded[i + 1], expanded[i + 2],
-                        ref_split.material_index,
-                    ])
-            cpp_bin = [row[:4] for row in cpp_geom["bin_mesh_triangles"]]
-            diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh_triangles",
-                       cpp_bin, expanded_triangles,
-                       "Expanded BinMesh topology or split material binding differs.")
+        if aliases_unsupported:
+            diff.unsupported(
+                base + ".bin_mesh",
+                "rwfury 0.6.1 MaterialList alias handling can prevent reliable parsing of following Geometry Extension plugins.",
+            )
+        else:
+            cpp_splits = cpp_geom["bin_mesh_splits"]
+            ref_bin_mesh = ref_geom.bin_mesh
+            if (ref_bin_mesh is None) != (len(cpp_splits) == 0):
+                diff.mismatch("DIFF_DFF_BINMESH", base + ".bin_mesh",
+                              len(cpp_splits), None if ref_bin_mesh is None else len(ref_bin_mesh.splits),
+                              "BinMesh presence differs.")
+            elif ref_bin_mesh is not None:
+                diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh.face_type",
+                           cpp_geom["bin_mesh_face_type"], ref_bin_mesh.flags,
+                           "BinMesh face type differs.")
+                diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh.splits.length",
+                           len(cpp_splits), len(ref_bin_mesh.splits),
+                           "BinMesh split count differs.")
+                expanded_triangles: list[list[int]] = []
+                for split_index, (cpp_split, ref_split) in enumerate(
+                    zip(cpp_splits, ref_bin_mesh.splits)
+                ):
+                    split_path = f"{base}.bin_mesh_splits[{split_index}]"
+                    diff.exact("DIFF_DFF_BINMESH", split_path + ".material_slot",
+                               cpp_split["material_slot"], ref_split.material_index,
+                               "BinMesh split material slot differs.")
+                    diff.exact("DIFF_DFF_BINMESH", split_path + ".indices",
+                               cpp_split["indices"], ref_split.indices,
+                               "BinMesh source index stream differs.")
+                    expanded = expand_bin_mesh_indices(ref_split.indices, ref_bin_mesh.flags)
+                    for i in range(0, len(expanded) - 2, 3):
+                        expanded_triangles.append([
+                            expanded[i], expanded[i + 1], expanded[i + 2],
+                            ref_split.material_index,
+                        ])
+                cpp_bin = [row[:4] for row in cpp_geom["bin_mesh_triangles"]]
+                diff.exact("DIFF_DFF_BINMESH", base + ".bin_mesh_triangles",
+                           cpp_bin, expanded_triangles,
+                           "Expanded BinMesh topology or split material binding differs.")
 
         cpp_uv = cpp_geom["uv_sets"]
         diff.exact("DIFF_DFF_ATTRIBUTES", base + ".uv_set_count",
@@ -297,8 +305,6 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_ATTRIBUTES", base + ".vertex_colors_rgba",
                    cpp_geom["vertex_colors_rgba"], flatten_rgba(ref_geom.vertex_colors),
                    "Prelight RGBA bytes differ.")
-        slot_map = cpp_geom["material_slot_to_definition"]
-        aliases_unsupported = material_slots_have_aliases(slot_map, len(cpp_geom["materials"]))
         if aliases_unsupported:
             diff.unsupported(
                 base + ".material_slot_to_definition",
