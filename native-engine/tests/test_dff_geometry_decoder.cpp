@@ -161,7 +161,7 @@ int main() {
                  "geometry vertex limit should be enforced");
 
     auto malformed_bin_mesh_payload = make_bin_mesh();
-    malformed_bin_mesh_payload[12] = 9U;  // First index is outside vertexCount.
+    malformed_bin_mesh_payload[20] = 9U;  // First index is outside vertexCount.
     std::vector<std::uint8_t> malformed_geometry_payload;
     append(malformed_geometry_payload, chunk(1U, make_geometry_struct()));
     append(malformed_geometry_payload, chunk(3U, chunk(0x50EU, malformed_bin_mesh_payload)));
