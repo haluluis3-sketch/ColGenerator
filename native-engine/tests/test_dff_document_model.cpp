@@ -64,8 +64,8 @@ Bytes geometry() {
 Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false) {
     Bytes frame_struct;
     u32(frame_struct, 2U);
-    append(frame_struct, frame(-1));
-    append(frame_struct, frame(cycle ? 0 : 0));
+    append(frame_struct, frame(cycle ? 1 : -1));
+    append(frame_struct, frame(0));
 
     Bytes geometry_list_struct;
     u32(geometry_list_struct, 1U);
