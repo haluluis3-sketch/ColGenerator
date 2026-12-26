@@ -24,7 +24,7 @@ add_library(colgen_col STATIC src/serialize/col_codec.cpp)
 target_link_libraries(colgen_col PUBLIC colgen_contracts)
 
 # Safe RenderWare chunk traversal is isolated from format-specific geometry decoding.
-add_library(colgen_dff STATIC src/dff/dff_chunk_parser.cpp)
+add_library(colgen_dff STATIC src/dff/dff_chunk_parser.cpp src/dff/dff_document_model.cpp)
 target_link_libraries(colgen_dff PUBLIC colgen_contracts)
 
 add_library(colgen_spatial STATIC src/spatial/structural_analysis.cpp)
