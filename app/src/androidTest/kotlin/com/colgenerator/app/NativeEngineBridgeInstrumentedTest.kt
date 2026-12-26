@@ -20,7 +20,7 @@ class NativeEngineBridgeInstrumentedTest {
     @Test
     fun nativeCallFlowReturnsDataVerifiedByKotlin() {
         assertTrue(NativeEngineBridge.ensureLoaded().isSuccess)
-        assertEquals("colgen-contract-v0.1.0", NativeEngineBridge.getContractVersion())
+        assertEquals("colgen-contract-v0.2.0", NativeEngineBridge.getContractVersion())
         val payload = byteArrayOf(
             0x00,
             0x01,
@@ -155,7 +155,7 @@ class NativeEngineBridgeInstrumentedTest {
                     val summary = NativeEngineBridge.inspectPayload(payload).getOrThrow()
                     summary.byteCount == payload.size &&
                         summary.checksumFnv1a32 == fnv1a32(payload) &&
-                        NativeEngineBridge.getContractVersion() == "colgen-contract-v0.1.0"
+                        NativeEngineBridge.getContractVersion() == "colgen-contract-v0.2.0"
                 }
             }
 
@@ -182,7 +182,7 @@ class NativeEngineBridgeInstrumentedTest {
             scenario.recreate()
 
             scenario.onActivity {
-                assertEquals("colgen-contract-v0.1.0", NativeEngineBridge.getContractVersion())
+                assertEquals("colgen-contract-v0.2.0", NativeEngineBridge.getContractVersion())
                 assertTrue(NativeEngineBridge.inspectPayload(byteArrayOf(9, 8, 7)).isSuccess)
             }
         }
