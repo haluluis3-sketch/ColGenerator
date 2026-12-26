@@ -25,7 +25,8 @@ inline bool write_dff_canonical(const std::string& path,
     out << std::setprecision(17);
     out << "{\"schema\":\"colgen.canonical-dff.v1\","
         << "\"fixture\":{\"sha256\":\"" << source_sha256
-        << "\",\"byte_size\":" << source_byte_size << "},";
+        << "\",\"byte_size\":" << source_byte_size << "},"
+        << "\"rw_version\":" << source.traceability.rw_version << ',';
     out << "\"geometries\":[";
     for (std::size_t gi = 0; gi < source.geometries.size(); ++gi) {
         if (gi) out << ',';

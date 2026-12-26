@@ -281,6 +281,8 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
     diff.exact("DIFF_DFF_STRUCTURE", "$.atomics.length",
                len(cpp.get("atomics", [])), len(reference.atomics),
                "Atomic record count differs.")
+    diff.exact("DIFF_DFF_VERSION", "$.rw_version", cpp["rw_version"], reference.rw_version,
+               "RenderWare library version differs.")
 
     for geometry_index, cpp_geom in enumerate(cpp_geometries[:len(reference.geometries)]):
         ref_geom = reference.geometries[geometry_index]

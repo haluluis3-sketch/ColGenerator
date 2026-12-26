@@ -69,6 +69,7 @@ def make_fixture():
     identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
     raw_bits = [struct.unpack("<I", struct.pack("<f", value))[0] for value in identity]
     canonical = {
+        "rw_version": 0x36003,
         "geometries": [{
             "flags": 0,
             "vertex_count": 3,
