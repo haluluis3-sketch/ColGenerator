@@ -129,6 +129,33 @@ void test_fingerprint_covers_geometry_and_metadata_arrays() {
     b = fixture();
     b.vertex_colors_rgba = {255U, 128U, 64U, 255U};
     assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.atomics.push_back(AtomicRef{2U, 0, 1U, 0x20U});
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.frames.push_back(FrameNode{});
+    b.frames.back().source_flags = 0x40U;
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.materials.push_back(MaterialRef{});
+    b.materials.back().ambient = 0.75F;
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.source_struct_triangles.push_back(SourceTriangleRef{0U, 0U, 1U, 2U, 0U, 0U});
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.bin_mesh_splits.push_back(BinMeshSplitRef{0U, 0U, 0U, 0U, 0U, 3U, 3U});
+    b.bin_mesh_indices = {0U, 1U, 2U};
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.material_slot_to_definition = {0U, 0U};
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 }
 
 void test_operation_history_and_processing_state_are_deterministic() {
