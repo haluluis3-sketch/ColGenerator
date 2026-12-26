@@ -138,6 +138,8 @@ class RealDffParityInstrumentedTest {
                 runtimeStatus = runtimeStatus,
                 executionId = executionId,
                 provenance = provenance,
+                runId = hostEngine.optString("run_id"),
+                runAttempt = hostEngine.optString("run_attempt"),
                 message = "Android native DFF processing failed.",
                 differences = differences,
                 details = JSONObject()
@@ -227,6 +229,8 @@ class RealDffParityInstrumentedTest {
             runtimeStatus = runtimeStatus,
             executionId = executionId,
             provenance = provenance,
+            runId = hostEngine.optString("run_id"),
+            runAttempt = hostEngine.optString("run_attempt"),
             message = if (status == "PASS") {
                 "Android JNI executed the same C++ core and reproduced the host COL3 bytes."
             } else {
@@ -248,13 +252,15 @@ class RealDffParityInstrumentedTest {
         runtimeStatus: String,
         executionId: String? = null,
         provenance: JSONObject? = null,
+        runId: String? = null,
+        runAttempt: String? = null,
         message: String,
         differences: JSONArray,
         details: JSONObject
     ) {
         val report = JSONObject()
             .put("schema", "colgen.verification.v1")
-            .put("contract_version", "1.0.0")
+.put("contract_version", "1.0.0")
             .put(
                 "fixture",
                 JSONObject()
@@ -305,6 +311,9 @@ class RealDffParityInstrumentedTest {
             )
         executionId?.let { report.put("execution_id", it) }
         provenance?.let { report.put("provenance", JSONObject(it.toString())) }
+        runId?.takeIf { it.isNotBlank() }?.let { report.getJSONObject("engine").put("run_id", it) }
+        runAttempt?.takeIf { it.isNotBlank() }?.let { report.getJSONObject("engine").put("run_attempt", it) }
+        check(!reportFile.exists()) { "Refusing to overwrite existing Android verification report: $reportFile" }
         reportFile.writeText(report.toString(2))
     }
 

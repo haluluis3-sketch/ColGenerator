@@ -63,6 +63,10 @@ void emit_report(const std::string& status, const std::string& message,
         << "\", \"byte_size\": " << byte_size << "},\n"
         << "  \"engine\": {\"language\": \"C++20\", \"commit\": \""
         << json_escape(std::getenv("GITHUB_SHA") ? std::getenv("GITHUB_SHA") : "local")
+        << "\", \"run_id\": \""
+        << json_escape(std::getenv("GITHUB_RUN_ID") ? std::getenv("GITHUB_RUN_ID") : "local")
+        << "\", \"run_attempt\": \""
+        << json_escape(std::getenv("GITHUB_RUN_ATTEMPT") ? std::getenv("GITHUB_RUN_ATTEMPT") : "local")
         << "\"},\n"
         << "  \"processing_config\": {\"canonical_json\": \""
         << json_escape(processing_config_json) << "\", \"sha256\": \""

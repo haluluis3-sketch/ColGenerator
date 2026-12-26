@@ -157,7 +157,6 @@ class NativeEngineBridgeInstrumentedTest {
                     .put("status", "BLOCKED")
                     .put("message", "Final release gate is evaluated after host and Android reports are merged.")
             )
-        File(context.filesDir, "colgen-android-verification.json").writeText(report.toString(2))
         Log.i("COLGEN_VERIFICATION", report.toString())
         assertEquals("PASS", runtimeStatus)
         assertTrue("Android real-DFF parity failed: $dffParityMessage", dffParityStatus != "FAIL")

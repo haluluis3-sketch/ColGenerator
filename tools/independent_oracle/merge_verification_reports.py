@@ -81,6 +81,16 @@ def main() -> int:
             host["engine"].get("commit"), android["engine"].get("commit"),
             "Host and Android reports were not built from the same commit.",
         ))
+    for identity_field in ("run_id", "run_attempt"):
+        host_value = host["engine"].get(identity_field)
+        android_value = android["engine"].get(identity_field)
+        if host_value or android_value:
+            if not host_value or not android_value or host_value != android_value:
+                merged["differences"].append(mismatch(
+                    "DIFF_ANDROID_RUN_IDENTITY", f"$.engine.{identity_field}",
+                    host_value, android_value,
+                    "Host and Android reports do not belong to the same CI run attempt.",
+                ))
     host_intake = host["stages"].get("dff_intake", {})
     host_execution = host.get("execution_id")
     android_execution = android.get("execution_id")

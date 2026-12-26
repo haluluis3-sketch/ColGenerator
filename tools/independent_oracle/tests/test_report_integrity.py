@@ -124,7 +124,7 @@ class ReleaseGateTests(unittest.TestCase):
             "contract_version": "1.0.0",
             "execution_id": "execution-001",
             "fixture": {"sha256": "a" * 64, "byte_size": 4},
-            "engine": {"commit": "deadbeef"},
+            "engine": {"commit": "deadbeef", "run_id": "run-001", "run_attempt": "1"},
             "stages": {
                 "dff_intake": {"status": "PASS"},
                 "col3_generation": {"status": "PASS"},
@@ -281,6 +281,14 @@ class ReleaseGateTests(unittest.TestCase):
         self.write_reports(json.loads(self.host_path.read_text()), android)
         with self.assertRaises(SystemExit):
             self.run_merge()
+
+    def test_ci_run_identity_mismatch_fails(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["engine"]["run_id"] = "old-run"
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_ANDROID_RUN_IDENTITY" for x in result["differences"]))
 
     def test_execution_identity_is_checked_even_when_intake_is_blocked(self):
         host = json.loads(self.host_path.read_text(encoding="utf-8"))
