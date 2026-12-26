@@ -73,7 +73,15 @@ void emit_report(const std::string& status, const std::string& message,
         << "    \"col3_readback\": {\"status\": \"" << status
         << "\", \"faces\": " << readback_faces << "}\n"
         << "  },\n"
-        << "  \"differences\": [],\n"
+        << "  \"differences\": ";
+    if (status == "FAIL") {
+        out << "[{\\"code\\":\\"DIFF_REAL_DFF_REGRESSION\\","
+            << "\\"severity\\":\\"CRITICAL\\",\\"path\\":\\"$\\","
+            << "\\"message\\":\\"" << json_escape(message) << "\\"}]";
+    } else {
+        out << "[]";
+    }
+    out << ",\n"
         << "  \"release_gate\": {\"status\": \"" << status
         << "\", \"message\": \"" << json_escape(message) << "\"}\n"
         << "}\n";
