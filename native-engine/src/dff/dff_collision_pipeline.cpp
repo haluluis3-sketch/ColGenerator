@@ -36,6 +36,27 @@ DffCollisionPipelineResult failure(std::string message) {
     return result;
 }
 
+std::string diagnostic_failure_message(const colgen::DiagnosticLog& diagnostics,
+                                       const std::string& fallback) {
+    const auto actionable = std::find_if(
+        diagnostics.errors.begin(), diagnostics.errors.end(),
+        [](const colgen::EngineError& item) {
+            return item.severity == colgen::ErrorSeverity::Error ||
+                   item.severity == colgen::ErrorSeverity::Critical;
+        });
+    if (actionable == diagnostics.errors.end()) return fallback;
+
+    std::ostringstream message;
+    message << actionable->error_id << " [" << actionable->subsystem << "]: "
+            << actionable->technical_cause;
+    if (!actionable->recovery_recommendation.empty()) {
+        message << " Recovery: " << actionable->recovery_recommendation;
+    }
+    return message.str();
+}
+
+constexpr std::uint8_t kDefaultGtaSurfaceMaterial = 0U;
+
 colgen::Vec3d apply(const Transform& transform, const colgen::Vec3d& point) {
     return {
         transform.basis[0][0] * point.x + transform.basis[0][1] * point.y +
@@ -190,7 +211,9 @@ DffCollisionPipelineResult generate_col_from_dff(
     canonical.validation_level = colgen::ValidationLevel::L1_BinaryIntegrity;
     canonical.traceability = source_geometry.traceability;
     canonical.traceability.decision_note =
-        "M1 immutable DFF SourceGeometry intake; Atomic FrameList world transforms applied once during collision preparation.";
+        "M1 immutable DFF SourceGeometry intake; Atomic FrameList world transforms applied once during collision preparation. "
+        "RenderWare material slots/definitions remain source provenance only; GTA physical surface classification is not implemented. "
+        "Explicit fallback surface ID 0 (Default) is used for generated faces.";
 
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
@@ -212,7 +235,9 @@ DffCollisionPipelineResult generate_col_from_dff(
             source_triangle_count > source_geometry.triangle_material_indices.size() - source_ref.first_triangle ||
             source_ref.first_triangle > source_geometry.triangle_material_local_definitions.size() ||
             source_triangle_count > source_geometry.triangle_material_local_definitions.size() -
-                                        source_ref.first_triangle) {
+                                        source_ref.first_triangle ||
+            source_ref.first_material > source_geometry.materials.size() ||
+            source_ref.material_count > source_geometry.materials.size() - source_ref.first_material) {
             return failure("M1 GeometryRef range is outside immutable SourceGeometry arrays.");
         }
         if (source_triangle_count == 0U) {
@@ -246,15 +271,18 @@ DffCollisionPipelineResult generate_col_from_dff(
             const std::uint32_t material_definition =
                 source_geometry.triangle_material_local_definitions[source_ref.first_triangle + triangle_index];
             if (source_material_identity >= source_geometry.materials.size() ||
-                material_definition > 255U) {
-                return failure("Material definition melebihi rentang surface byte COL (0–255).");
+                material_definition >= source_ref.material_count) {
+                return failure("DFF triangle material reference is outside the source Geometry material-definition range.");
             }
             std::uint32_t i0 = vertex_base + (source.i0 - source_ref.first_vertex);
             std::uint32_t i1 = vertex_base + (source.i1 - source_ref.first_vertex);
             std::uint32_t i2 = vertex_base + (source.i2 - source_ref.first_vertex);
             if (mirrored) std::swap(i1, i2);
             canonical.triangles.push_back({i0, i1, i2});
-            canonical.triangle_material_indices.push_back(material_definition);
+            // A RenderWare material ordinal is not a GTA eSurfaceType ID.
+            // Until an explicit source-to-physical-surface classifier exists,
+            // emit the documented "Default" surface rather than guessing.
+            canonical.triangle_material_indices.push_back(kDefaultGtaSurfaceMaterial);
             canonical.triangle_component_ids.push_back(static_cast<std::uint32_t>(atomic_index));
         }
         expanded_vertices += source_vertex_count;
@@ -271,9 +299,7 @@ DffCollisionPipelineResult generate_col_from_dff(
     const auto reconstruction = colgen::geom::reconstruct_geometry(canonical);
     if (!reconstruction.reconstructed_ok) {
         return failure("Geometry reconstruction gagal: " +
-                       (reconstruction.diagnostics.errors.empty()
-                            ? std::string("mesh tidak valid.")
-                            : reconstruction.diagnostics.errors.front().technical_cause));
+            diagnostic_failure_message(reconstruction.diagnostics, "mesh tidak valid."));
     }
     if (reconstruction.invalid_index_triangle_count != 0U ||
         reconstruction.degenerate_triangle_count != 0U ||
@@ -292,10 +318,8 @@ DffCollisionPipelineResult generate_col_from_dff(
     const auto generated = colgen::col_geom::generate_basic_collision(
         reconstruction.geometry, config);
     if (!generated.ok || !generated.serialized.ok || generated.serialized.bytes.empty()) {
-        const std::string cause = generated.diagnostics.errors.empty()
-            ? "Collision generation atau COL serialization gagal."
-            : generated.diagnostics.errors.front().technical_cause;
-        return failure(cause);
+        return failure(diagnostic_failure_message(
+            generated.diagnostics, "Collision generation atau COL serialization gagal."));
     }
     const auto readback = colgen::col::read_col_buffer(
         generated.serialized.bytes.data(), generated.serialized.bytes.size());
