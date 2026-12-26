@@ -68,6 +68,14 @@ jobs:
       - name: Assemble debug APK
         run: gradle --no-daemon --console=plain :app:assembleDebug --stacktrace
 
+      - name: Upload host verification baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-android-host-verification
+          path: build/native-engine/real-dff-verification.json
+          if-no-files-found: warn
+
       - name: Verify ARM64 JNI library inside APK
         shell: bash
         run: |
@@ -100,6 +108,7 @@ jobs:
 
   android-instrumented:
     name: Android JNI instrumentation
+    needs: build-and-test
     runs-on: ubuntu-latest
     steps:
       - name: Configure Git SHA-256 object format
@@ -125,6 +134,18 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: "platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
+
+      - name: Download host verification baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: colgen-android-host-verification
+          path: artifacts/host
+
+      - name: Package host baseline for instrumentation
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/androidTest/assets
+          cp artifacts/host/real-dff-verification.json app/src/androidTest/assets/host-verification.json
 
       - name: Run instrumentation tests on Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
