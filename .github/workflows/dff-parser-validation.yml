@@ -26,14 +26,15 @@ jobs:
       - name: Download and verify immutable event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
-          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          actual_sha="$(curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
           test "${actual_sha}" = "${EXPECTED_SHA}"
           mkdir -p "${RUNNER_TEMP}/colgen-source"
           archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
-          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
           unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
           archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
           test -n "${archive_root}"
@@ -175,14 +176,15 @@ jobs:
       - name: Download and verify immutable event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
-          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          actual_sha="$(curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
           test "${actual_sha}" = "${EXPECTED_SHA}"
           mkdir -p "${RUNNER_TEMP}/colgen-source"
           archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
-          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
           unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
           archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
           test -n "${archive_root}"
@@ -275,14 +277,15 @@ jobs:
       - name: Download and verify immutable event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           metadata_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}"
-          actual_sha="$(curl --fail --location --retry 3 "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          actual_sha="$(curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${metadata_url}" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
           test "${actual_sha}" = "${EXPECTED_SHA}"
           mkdir -p "${RUNNER_TEMP}/colgen-source"
           archive_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/${EXPECTED_SHA}"
-          curl --fail --location --retry 3 "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
+          curl --fail --location --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${archive_url}" --output "${RUNNER_TEMP}/colgen-source.zip"
           unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
           archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
           test -n "${archive_root}"
