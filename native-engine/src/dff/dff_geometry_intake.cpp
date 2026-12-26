@@ -116,7 +116,6 @@ DffGeometryIntakeResult intake_dff_geometry(
         node.local_transform.m[12] = frame.position[0];
         node.local_transform.m[13] = frame.position[1];
         node.local_transform.m[14] = frame.position[2];
-        node.world_transform = node.local_transform;
         canonical.frames.push_back(std::move(node));
     }
 
@@ -160,6 +159,13 @@ DffGeometryIntakeResult intake_dff_geometry(
         identity.source_chunk_offset = static_cast<std::uint32_t>(
             std::min<std::size_t>(geometry_chunks[geometry_index]->header_offset,
                                   std::numeric_limits<std::uint32_t>::max()));
+        identity.renderware_flags = data.flags;
+        identity.first_uv_set = static_cast<std::uint32_t>(canonical.uv_sets.size());
+        identity.first_color_byte = static_cast<std::uint32_t>(canonical.vertex_colors_rgba.size());
+        identity.color_byte_count = static_cast<std::uint32_t>(data.vertex_colors_rgba.size());
+        for (std::size_t sphere_index = 0; sphere_index < 4U; ++sphere_index) {
+            identity.morph_target_sphere[sphere_index] = data.morph_targets[0].sphere[sphere_index];
+        }
         identity.has_normals = data.morph_targets[0].has_normals &&
             data.morph_targets[0].normals_xyz.size() == data.morph_targets[0].positions_xyz.size();
         identity.uv_set_count = data.uv_set_count;
@@ -167,6 +173,9 @@ DffGeometryIntakeResult intake_dff_geometry(
         canonical.geometries.push_back(identity);
 
         const auto& positions = data.morph_targets[0].positions_xyz;
+        canonical.uv_sets.insert(canonical.uv_sets.end(), data.uv_sets.begin(), data.uv_sets.end());
+        canonical.vertex_colors_rgba.insert(canonical.vertex_colors_rgba.end(),
+            data.vertex_colors_rgba.begin(), data.vertex_colors_rgba.end());
         for (std::size_t i = 0; i < positions.size(); i += 3U) {
             canonical.vertices.push_back({positions[i], positions[i + 1U], positions[i + 2U]});
         }
@@ -180,6 +189,10 @@ DffGeometryIntakeResult intake_dff_geometry(
             canonical.normals.insert(canonical.normals.end(), data.vertex_count, Vec3d{});
         }
         const std::uint32_t vertex_base = identity.first_vertex;
+        if (canonical.materials.size() > std::numeric_limits<std::uint32_t>::max() -
+                                             geometry.material_definitions.size()) {
+            return fail("Combined material identity exceeds the 32-bit source contract.");
+        }
         const std::uint32_t material_base = static_cast<std::uint32_t>(canonical.materials.size());
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             const MeshTriangle& triangle = triangles[i];
