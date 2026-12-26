@@ -95,6 +95,28 @@ def main() -> int:
     if isinstance(host_provenance_stage, dict) and host_provenance_stage.get("status") == "PASS":
         host_provenance = host.get("provenance")
         android_provenance = android.get("provenance")
+        host_col_stage = host["stages"].get("col3_generation", {})
+        if isinstance(host_provenance, dict):
+            expected_pairs = {
+                "fixture_sha256": host.get("fixture", {}).get("sha256"),
+                "col3_sha256": host_col_stage.get("sha256") if isinstance(host_col_stage, dict) else None,
+                "cpp_commit": host.get("engine", {}).get("commit"),
+                "execution_id": host.get("execution_id"),
+            }
+            for field, expected in expected_pairs.items():
+                if not expected or host_provenance.get(field) != expected:
+                    merged["differences"].append(mismatch(
+                        "DIFF_PROVENANCE_IDENTITY", f"$.provenance.{field}",
+                        expected, host_provenance.get(field),
+                        "Host provenance does not match the host report identity fields.",
+                    ))
+            config_sha = host_provenance.get("processing_config_sha256")
+            if not isinstance(config_sha, str) or len(config_sha) != 64 or any(ch not in "0123456789abcdef" for ch in config_sha):
+                merged["differences"].append(mismatch(
+                    "DIFF_PROVENANCE_IDENTITY", "$.provenance.processing_config_sha256",
+                    "64 lowercase hexadecimal SHA-256", config_sha,
+                    "Host processing configuration fingerprint is malformed.",
+                ))
         required_provenance_fields = (
             "processing_config_sha256", "fixture_sha256", "col3_sha256",
             "rwfury_version", "rwfury_source_revision",
