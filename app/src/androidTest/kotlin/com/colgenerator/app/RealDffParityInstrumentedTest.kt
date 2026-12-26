@@ -28,6 +28,15 @@ class RealDffParityInstrumentedTest {
             NativeEngineBridge.ensureLoaded().isSuccess &&
             NativeEngineBridge.getContractVersion() == "colgen-contract-v0.2.0"
         ) "PASS" else "FAIL"
+        val hostReportText = runCatching {
+            instrumentation.context.assets.open(HOST_REPORT_ASSET_NAME).bufferedReader().use { it.readText() }
+        }.getOrNull()
+        val hostReport = hostReportText?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val hostEngine = hostReport?.optJSONObject("engine")
+        val executionId = hostReport?.optString("execution_id")?.takeIf { !it.isNullOrBlank() }
+        val provenance = hostReport?.optJSONObject("provenance")
+        val runId = hostEngine?.optString("run_id")?.takeIf { !it.isNullOrBlank() }
+        val runAttempt = hostEngine?.optString("run_attempt")?.takeIf { !it.isNullOrBlank() }
 
         val fixtureBytes = runCatching {
             instrumentation.context.assets.open(FIXTURE_ASSET_NAME).use { it.readBytes() }
@@ -40,6 +49,10 @@ class RealDffParityInstrumentedTest {
                 fixtureBytes = expectedFixtureBytes,
                 status = "BLOCKED",
                 runtimeStatus = runtimeStatus,
+                executionId = executionId,
+                provenance = provenance,
+                runId = runId,
+                runAttempt = runAttempt,
                 message = "Real DFF asset was not supplied to this instrumentation run.",
                 differences = JSONArray(),
                 details = JSONObject()
@@ -48,11 +61,7 @@ class RealDffParityInstrumentedTest {
             return
         }
 
-        val hostReportText = runCatching {
-            instrumentation.context.assets.open(HOST_REPORT_ASSET_NAME).bufferedReader().use { it.readText() }
-        }.getOrNull()
-
-        if (hostReportText == null) {
+        if (hostReport == null) {
             writeReport(
                 reportFile = reportFile,
                 fixtureSha = sha256(fixtureBytes),
@@ -67,14 +76,10 @@ class RealDffParityInstrumentedTest {
             return
         }
 
-        val hostReport = JSONObject(hostReportText)
         val hostFixture = hostReport.getJSONObject("fixture")
-        val hostEngine = hostReport.getJSONObject("engine")
         val hostStages = hostReport.getJSONObject("stages")
         val hostDff = hostStages.getJSONObject("dff_intake")
         val hostCol = hostStages.getJSONObject("col3_generation")
-        val executionId = hostReport.optString("execution_id").takeIf { it.isNotBlank() }
-        val provenance = hostReport.optJSONObject("provenance")
 
         val fixtureSha = sha256(fixtureBytes)
         val differences = JSONArray()
