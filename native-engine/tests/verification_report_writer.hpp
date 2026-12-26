@@ -3,6 +3,7 @@
 #include "colgen/canonical_geometry.hpp"
 #include "colgen/col_codec.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
