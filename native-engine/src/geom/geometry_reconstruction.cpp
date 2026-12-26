@@ -161,6 +161,18 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         return r;
     }
 
+    if ((!input.triangle_material_indices.empty() &&
+         input.triangle_material_indices.size() != input.triangles.size()) ||
+        (!input.triangle_component_ids.empty() &&
+         input.triangle_component_ids.size() != input.triangles.size())) {
+        r.geometry.validation_status=ValidationStatus::Invalid;
+        r.diagnostics.status=ValidationStatus::Invalid;
+        add_error(r.diagnostics,"ERR_GEOM_FACE_ATTRIBUTE_LAYOUT",
+                  "Per-triangle material or component metadata does not match the triangle count",
+                  ErrorSeverity::Error,"Reject incomplete face metadata instead of filling missing values with Default");
+        return r;
+    }
+
     const bool has_vertex_normals=input.normals.size()==input.vertices.size();
     const bool has_vertex_colors=input.vertex_colors_rgba.size()==input.vertices.size()*4U;
     const bool has_valid_uv_layout=std::all_of(input.uv_sets.begin(),input.uv_sets.end(),
