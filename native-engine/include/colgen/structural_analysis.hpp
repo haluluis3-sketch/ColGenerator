@@ -31,7 +31,10 @@ struct NegativeSpaceFeature {
     double span_z = 0.0;
     double projected_area = 0.0;
     std::uint32_t boundary_edge_count = 0;
+    // Owner IDs preserve Geometry/Atomic provenance; surface IDs identify the
+    // actual edge-connected triangle shell and can be matched to collision buckets.
     std::vector<std::uint32_t> connected_component_ids;
+    std::vector<std::uint32_t> surface_component_ids;
     // Ordered world-space vertices preserve the aperture polygon for collision tests.
     std::vector<Vec3d> boundary_vertices;
     bool is_ambiguous = true;
