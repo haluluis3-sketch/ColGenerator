@@ -8,6 +8,12 @@ on:
   pull_request:
     branches:
       - m1/jni-arm64-verification
+  workflow_dispatch:
+    inputs:
+      real_dff_fixture_url:
+        description: "HTTPS URL for the pinned barrio3b_lae.dff fixture"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,6 +39,23 @@ jobs:
           actual_sha="$(git rev-parse HEAD)"
           test "${actual_sha}" = "${EXPECTED_SHA}"
           printf 'Verified source revision: %s\n' "${actual_sha}"
+
+      - name: Download optional hash-pinned real DFF fixture
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        env:
+          FIXTURE_URL: ${{ inputs.real_dff_fixture_url }}
+        run: |
+          set -euo pipefail
+          [[ "${FIXTURE_URL}" == https://* ]]
+          fixture="${RUNNER_TEMP}/barrio3b_lae.dff"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 "${FIXTURE_URL}" --output "${fixture}"
+          echo "COLGEN_REAL_DFF_FIXTURE=${fixture}" >> "${GITHUB_ENV}"
+
+      - name: Verify real DFF fixture manifest independently
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        run: |
+          set -euo pipefail
+          python tools/independent_oracle/verify_fixture_manifest.py "${COLGEN_REAL_DFF_FIXTURE}"
 
       - name: Configure complete native engine test suite
         run: cmake -S native-engine -B build/native-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
