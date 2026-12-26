@@ -67,14 +67,16 @@ void header_layout(ColTargetFormat f) {
     // flags, then section offsets. There is no serialized vertex-count field.
     assert(u16(w.bytes,72)==1);
     assert(u16(w.bytes,74)==1);
-    assert(u32(w.bytes,76)==1);
+    assert(u16(w.bytes,76)==1);
+    assert(w.bytes[78]==0);      // nLines
+    assert(w.bytes[79]==0);      // header alignment byte
     assert(u32(w.bytes,80)==2); // non-empty; face groups and shadow mesh absent
     assert(u32(w.bytes,84)!=0);  // sphere offset
     assert(u32(w.bytes,88)!=0);  // box offset
     assert(u32(w.bytes,92)==0);  // line offset
     assert(u32(w.bytes,96)!=0);  // vertex offset
     assert(u32(w.bytes,100)!=0); // face offset
-    assert(u32(w.bytes,104)==0); // reserved offset
+    assert(u32(w.bytes,104)==0); // triangle-plane offset
     if(f!=ColTargetFormat::Col2) {
         assert(u32(w.bytes,108)==0);
         assert(u32(w.bytes,112)==0);
@@ -186,6 +188,26 @@ void count_limits() {
     m.spheres.resize(static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max())+1u);
     auto w=col::write_col_model(m);
     assert(!w.ok);
+
+    auto face_overflow=sample(ColTargetFormat::Col3);
+    face_overflow.faces.resize(static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max())+1u);
+    auto face_write=col::write_col_model(face_overflow);
+    assert(!face_write.ok);
+}
+
+void rejects_unsupported_lines_and_planes() {
+    auto m=sample(ColTargetFormat::Col3);
+    auto w=col::write_col_model(m);
+    assert(w.ok);
+    auto line_file=w.bytes;
+    line_file[78]=1u; // nLines is a uint8 field in the GTA header
+    auto line_read=col::read_col_buffer(line_file.data(),line_file.size());
+    assert(!line_read.ok && line_read.diagnostics.status==ValidationStatus::Unsupported);
+
+    auto plane_file=w.bytes;
+    put32(plane_file,104,4u); // offPlanes is present, but plane decoding is not implemented
+    auto plane_read=col::read_col_buffer(plane_file.data(),plane_file.size());
+    assert(!plane_read.ok && plane_read.diagnostics.status==ValidationStatus::Unsupported);
 }
 
 void col4() {
@@ -213,6 +235,7 @@ int main() {
     shadow_roundtrip();
     bad_offset();
     count_limits();
+    rejects_unsupported_lines_and_planes();
     col4();
     return 0;
 }
