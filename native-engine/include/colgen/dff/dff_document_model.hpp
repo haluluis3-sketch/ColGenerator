@@ -63,6 +63,8 @@ struct Material {
     std::uint32_t flags = 0;
     std::array<std::uint8_t, 4> color_rgba{};
     bool textured = false;
+    std::uint32_t reserved = 0;
+    std::uint32_t textured_marker = 0;
     float ambient = 0.0F;
     float specular = 0.0F;
     float diffuse = 0.0F;
@@ -91,6 +93,7 @@ struct Atomic {
     std::uint32_t frame_index = 0;
     std::uint32_t geometry_index = 0;
     std::uint32_t flags = 0;
+    std::uint32_t reserved = 0;
 };
 
 struct DffDocument {
