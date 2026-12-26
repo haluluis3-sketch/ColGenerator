@@ -140,6 +140,13 @@ class ReleaseGateTests(unittest.TestCase):
             "execution_id": "execution-001",
             "fixture": {"sha256": "a" * 64, "byte_size": 4},
             "engine": {"commit": "deadbeef", "run_id": "run-001", "run_attempt": "1"},
+            "provenance": {
+                "processing_config_sha256": "a" * 64,
+                "fixture_sha256": "a" * 64,
+                "col3_sha256": "b" * 64,
+                "rwfury_version": "0.6.1",
+                "rwfury_source_revision": "24d7460bf3ff1f8171d45e086774aba596fd3bed",
+            },
             "stages": {
                 "dff_intake": {"status": "PASS"},
                 "col3_generation": {"status": "PASS"},
