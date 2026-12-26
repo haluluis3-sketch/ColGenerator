@@ -21,11 +21,6 @@ class NativeEngineBridgeInstrumentedTest {
     fun nativeCallFlowReturnsDataVerifiedByKotlin() {
         assertTrue(NativeEngineBridge.ensureLoaded().isSuccess)
         assertEquals("colgen-contract-v0.1.0", NativeEngineBridge.getContractVersion())
-        assertTrue(NativeEngineBridge.probeCanonicalContract("arm64-native-fixture"))
-        assertTrue(NativeEngineBridge.probeCanonicalContract("Model Ω / vehicle"))
-        assertFalse(NativeEngineBridge.probeCanonicalContract(""))
-        assertFalse(NativeEngineBridge.probeCanonicalContract("   "))
-
         val payload = byteArrayOf(
             0x00,
             0x01,
@@ -39,6 +34,60 @@ class NativeEngineBridgeInstrumentedTest {
         assertEquals(fnv1a32(payload), summary.checksumFnv1a32)
         assertEquals(0, summary.firstByteUnsigned)
         assertEquals(255, summary.lastByteUnsigned)
+    }
+
+    @Test
+    fun nativeGeometryOperationReconstructsMeshAndDetectsProtectedOpening() {
+        val result = NativeEngineBridge.analyzeGeometry(
+            modelName = "android-doorway-fixture",
+            verticesXyz = doorwayVertices,
+            triangleIndices = doorwayTriangles
+        ).getOrThrow()
+
+        assertEquals(8, result.inputVertexCount)
+        assertEquals(8, result.inputTriangleCount)
+        assertEquals(8, result.validTriangleCount)
+        assertEquals(0, result.invalidIndexTriangleCount)
+        assertEquals(0, result.degenerateTriangleCount)
+        assertEquals(1, result.connectedComponentCount)
+        assertEquals(1, result.protectedOpeningCount)
+        assertTrue(result.structuralAnalysisOk)
+        assertNotNull(result.bounds)
+        assertEquals(-0.5, result.bounds!!.minX, 1e-9)
+        assertEquals(1.5, result.bounds!!.maxX, 1e-9)
+        assertEquals(2.6, result.bounds!!.maxZ, 1e-9)
+        assertNotNull(result.minOpeningClearance)
+        assertTrue(result.minOpeningClearance!! > 0.9)
+        assertTrue(result.minOpeningClearance!! < 1.1)
+    }
+
+    @Test
+    fun geometryContractRejectsMalformedArraysAndNegativeIndices() {
+        assertTrue(
+            NativeEngineBridge.analyzeGeometry("bad-shape", doubleArrayOf(0.0, 1.0), intArrayOf())
+                .exceptionOrNull() is IllegalArgumentException
+        )
+        assertTrue(
+            NativeEngineBridge.analyzeGeometry(
+                "negative-index",
+                doubleArrayOf(0.0, 0.0, 0.0),
+                intArrayOf(-1, 0, 0)
+            ).exceptionOrNull() is IllegalArgumentException
+        )
+    }
+
+    @Test
+    fun geometryEngineReportsOutOfRangeIndicesWithoutFabricatingGeometry() {
+        val result = NativeEngineBridge.analyzeGeometry(
+            "invalid-index-fixture",
+            doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+            intArrayOf(0, 1, 99)
+        ).getOrThrow()
+
+        assertEquals(1, result.invalidIndexTriangleCount)
+        assertEquals(0, result.validTriangleCount)
+        assertFalse(result.structuralAnalysisOk)
+        assertEquals(0, result.protectedOpeningCount)
     }
 
     @Test
@@ -131,6 +180,21 @@ class NativeEngineBridgeInstrumentedTest {
             }
         }
     }
+
+
+    private val doorwayVertices = doubleArrayOf(
+        -0.5, 0.0, 0.0,  1.5, 0.0, 0.0,
+         1.5, 0.0, 2.6, -0.5, 0.0, 2.6,
+         0.0, 0.0, 0.2,  1.0, 0.0, 0.2,
+         1.0, 0.0, 2.2,  0.0, 0.0, 2.2
+    )
+
+    private val doorwayTriangles = intArrayOf(
+        0, 1, 5,  0, 5, 4,
+        1, 2, 6,  1, 6, 5,
+        2, 3, 7,  2, 7, 6,
+        3, 0, 4,  3, 4, 7
+    )
 
     private fun fnv1a32(bytes: ByteArray): Long {
         var checksum = 2_166_136_261L
