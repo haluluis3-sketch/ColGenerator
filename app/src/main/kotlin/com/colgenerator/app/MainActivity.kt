@@ -211,10 +211,10 @@ class MainActivity : ComponentActivity() {
             .mapIndexed { index, cause ->
                 "${if (index == 0) "cause" else "caused by"}[${index}]: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}"
             }
-            .joinToString("\\n")
-        val frames = error.stackTrace.take(8).joinToString("\\n") { "  at $it" }
-        return "DFF_PROCESSING_FAILED\\n$chain" +
-            if (frames.isNotBlank()) "\\n$frames" else ""
+            .joinToString("\n")
+        val frames = error.stackTrace.take(8).joinToString("\n") { "  at $it" }
+        return "DFF_PROCESSING_FAILED\n$chain" +
+            if (frames.isNotBlank()) "\n$frames" else ""
     }
 
     private fun resolveDisplayName(uri: Uri): String {
