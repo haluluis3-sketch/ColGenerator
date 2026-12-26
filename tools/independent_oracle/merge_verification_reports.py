@@ -91,6 +91,30 @@ def main() -> int:
                     host_value, android_value,
                     "Host and Android reports do not belong to the same CI run attempt.",
                 ))
+    host_provenance_stage = host["stages"].get("provenance", {})
+    if isinstance(host_provenance_stage, dict) and host_provenance_stage.get("status") == "PASS":
+        host_provenance = host.get("provenance")
+        android_provenance = android.get("provenance")
+        required_provenance_fields = (
+            "processing_config_sha256", "fixture_sha256", "col3_sha256",
+            "rwfury_version", "rwfury_source_revision",
+        )
+        if not isinstance(host_provenance, dict) or not isinstance(android_provenance, dict):
+            merged["differences"].append(mismatch(
+                "DIFF_PROVENANCE_PARITY", "$.provenance",
+                "matching host and Android provenance objects",
+                {"host": host_provenance, "android": android_provenance},
+                "Android report is missing provenance required by a verified host run.",
+            ))
+        else:
+            for field in required_provenance_fields:
+                if host_provenance.get(field) != android_provenance.get(field):
+                    merged["differences"].append(mismatch(
+                        "DIFF_PROVENANCE_PARITY", f"$.provenance.{field}",
+                        host_provenance.get(field), android_provenance.get(field),
+                        "Host and Android provenance values differ.",
+                    ))
+
     host_intake = host["stages"].get("dff_intake", {})
     host_execution = host.get("execution_id")
     android_execution = android.get("execution_id")

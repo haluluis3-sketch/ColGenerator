@@ -282,6 +282,24 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_merge()
 
+    def test_verified_host_provenance_must_match_android(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        host["provenance"] = {
+            "processing_config_sha256": "a" * 64,
+            "fixture_sha256": "b" * 64,
+            "col3_sha256": "c" * 64,
+            "rwfury_version": "0.6.1",
+            "rwfury_source_revision": "24d7460bf3ff1f8171d45e086774aba596fd3bed",
+        }
+        android["provenance"] = dict(host["provenance"])
+        host["stages"]["provenance"] = {"status": "PASS"}
+        android["provenance"]["processing_config_sha256"] = "d" * 64
+        self.write_reports(host, android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertTrue(any(x["code"] == "DIFF_PROVENANCE_PARITY" for x in result["differences"]))
+
     def test_ci_run_identity_mismatch_fails(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
         android["engine"]["run_id"] = "old-run"
