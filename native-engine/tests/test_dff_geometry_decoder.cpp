@@ -190,13 +190,17 @@ int main() {
     if (multi_chunk != nullptr) {
         const auto multi_decoded = colgen::dff::decode_geometry(*multi_chunk, multi_dff);
         ok &= expect(multi_decoded.ok(), "multi-split BinMesh should decode");
-        ok &= expect(multi_decoded.geometry.bin_mesh_splits.size() == 2U,
-                     "two BinMesh splits should remain separate");
-        ok &= expect(multi_decoded.geometry.bin_mesh_splits[0].material_index == 4U &&
-                     multi_decoded.geometry.bin_mesh_splits[1].material_index == 7U,
-                     "each split should retain its own material index");
-        ok &= expect(multi_decoded.geometry.bin_mesh_triangles.size() == 2U,
-                     "each triangle-list split should produce a triangle");
+        if (multi_decoded.ok()) {
+            ok &= expect(multi_decoded.geometry.bin_mesh_splits.size() == 2U,
+                         "two BinMesh splits should remain separate");
+            if (multi_decoded.geometry.bin_mesh_splits.size() == 2U) {
+                ok &= expect(multi_decoded.geometry.bin_mesh_splits[0].material_index == 4U &&
+                             multi_decoded.geometry.bin_mesh_splits[1].material_index == 7U,
+                             "each split should retain its own material index");
+            }
+            ok &= expect(multi_decoded.geometry.bin_mesh_triangles.size() == 2U,
+                         "each triangle-list split should produce a triangle");
+        }
     } else {
         ok &= expect(false, "multi-split geometry chunk should be present");
     }
