@@ -219,16 +219,6 @@ std::uint32_t rw_version(std::uint32_t library_id) noexcept {
     return library_id << 8U;
 }
 
-const Chunk* find_child(const Chunk& parent, std::uint32_t type, bool recursive) {
-    for (const Chunk& child : parent.children) {
-        if (child.type == type) return &child;
-        if (recursive) {
-            if (const Chunk* nested = find_child(child, type, true)) return nested;
-        }
-    }
-    return nullptr;
-}
-
 GeometryResult geometry_failure(ParseError error, std::size_t offset, const char* message) {
     GeometryResult result;
     result.error = error;
@@ -248,7 +238,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
     }
     if (limits.max_vertices == 0U || limits.max_triangles == 0U ||
         limits.max_indices == 0U || limits.max_mesh_splits == 0U ||
-        limits.max_uv_sets == 0U || limits.max_uv_sets > kGeometryUvCapacity) {
+        limits.max_uv_sets == 0U || limits.max_uv_sets > kGeometryUvCapacity || limits.max_morph_targets == 0U) {
         return geometry_failure(ParseError::InvalidLimits, geometry_chunk.header_offset,
                                "Geometry decoder limits are invalid.");
     }
@@ -291,7 +281,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
 
     if (geometry.vertex_count > limits.max_vertices ||
         geometry.triangle_count > limits.max_triangles ||
-        morph_target_count == 0U ||
+        morph_target_count == 0U || morph_target_count > limits.max_morph_targets ||
         geometry.uv_set_count > limits.max_uv_sets) {
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
                                "GEOMETRY vertex, triangle, morph-target, or UV-set count exceeds limits.");
@@ -472,7 +462,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                        "BinMesh split index count is invalid.");
             }
             declared_indices += index_count;
-            split.indices.reserve(index_count);
+            split.indices.resize(index_count);
             geometry.bin_mesh_splits.push_back(std::move(split));
         }
         if (declared_indices != total_indices) {
@@ -500,7 +490,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
 
         if (geometry.bin_mesh_indices_present) {
             for (MeshSplit& split : geometry.bin_mesh_splits) {
-                for (std::size_t i = 0; i < split.indices.capacity(); ++i) {
+                for (std::size_t i = 0; i < split.indices.size(); ++i) {
                     std::uint32_t index = 0;
                     if (index_width == 2U) {
                         std::uint16_t short_index = 0;
@@ -517,7 +507,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                         return geometry_failure(ParseError::BinMeshIndexOutOfRange, mesh_cursor.position - index_width,
                                                "BinMesh index references a vertex outside vertexCount.");
                     }
-                    split.indices.push_back(index);
+                    split.indices[i] = index;
                 }
             }
         }
