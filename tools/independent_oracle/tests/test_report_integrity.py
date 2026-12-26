@@ -57,6 +57,11 @@ class FloatComparisonTests(unittest.TestCase):
         self.assertEqual(2, len(diff.differences))
         self.assertEqual(["$.values[0]", "$.values[1]"], [item["path"] for item in diff.differences])
 
+    def test_material_slot_aliases_are_explicitly_unsupported(self):
+        self.assertFalse(compare.material_slots_have_aliases([0, 1, 2], 3))
+        self.assertTrue(compare.material_slots_have_aliases([0, 1, 1, 2], 3))
+        self.assertTrue(compare.material_slots_have_aliases([0, 2], 2))
+
     def test_numeric_statistics_retain_all_mismatches(self):
         diff = compare.Differential()
         diff.numbers("DIFF", "$.coords", [0.0, 2.0, 3.0], [0.0, 2.5, 4.0], "coordinate mismatch", 1e-6)

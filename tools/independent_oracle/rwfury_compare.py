@@ -203,6 +203,10 @@ def flatten_rgba(values: list[tuple[int, int, int, int]]) -> list[int]:
     return [component for color in values for component in color]
 
 
+def material_slots_have_aliases(slot_map: list[int], material_count: int) -> bool:
+    return len(slot_map) != material_count or slot_map != list(range(len(slot_map)))
+
+
 def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None:
     cpp_geometries = cpp.get("geometries", [])
     diff.exact("DIFF_DFF_STRUCTURE", "$.geometries.length",
@@ -293,12 +297,19 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.exact("DIFF_DFF_ATTRIBUTES", base + ".vertex_colors_rgba",
                    cpp_geom["vertex_colors_rgba"], flatten_rgba(ref_geom.vertex_colors),
                    "Prelight RGBA bytes differ.")
-        diff.exact("DIFF_DFF_MATERIAL", base + ".materials.length",
-                   len(cpp_geom["materials"]), len(ref_geom.materials),
-                   "Material definition count differs.")
-        for material_index, (cpp_mat, ref_mat) in enumerate(
-            zip(cpp_geom["materials"], ref_geom.materials)
-        ):
+        slot_map = cpp_geom["material_slot_to_definition"]
+        aliases_unsupported = material_slots_have_aliases(slot_map, len(cpp_geom["materials"]))
+        if aliases_unsupported:
+            diff.unsupported(
+                base + ".material_slot_to_definition",
+                "rwfury 0.6.1 does not preserve RenderWare MaterialList slot-to-definition aliases.",
+            )
+        else:
+            diff.exact("DIFF_DFF_MATERIAL", base + ".materials.length",
+                       len(cpp_geom["materials"]), len(ref_geom.materials),
+                       "Material definition count differs.")
+        material_pairs = zip(cpp_geom["materials"], ref_geom.materials) if not aliases_unsupported else []
+        for material_index, (cpp_mat, ref_mat) in enumerate(material_pairs):
             material_path = f"{base}.materials[{material_index}]"
             diff.exact("DIFF_DFF_MATERIAL", material_path + ".color_rgba",
                        cpp_mat["color_rgba"], list(ref_mat.color),

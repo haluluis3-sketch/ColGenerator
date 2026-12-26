@@ -42,7 +42,13 @@ inline bool write_dff_canonical(const std::string& path,
             << ",\"has_normals\":" << (ref.has_normals ? "true" : "false")
             << ",\"has_vertex_colors\":" << (ref.has_vertex_colors ? "true" : "false")
             << ",\"morph_target_count\":" << ref.morph_target_count
-            << ",\"vertices\":[";
+            << ",\"material_slot_count\":" << ref.material_slot_count
+            << ",\"material_slot_to_definition\":[";
+        for (std::size_t i = 0; i < ref.material_slot_count; ++i) {
+            if (i) out << ',';
+            out << (source.material_slot_to_definition[ref.first_material_slot + i] - ref.first_material);
+        }
+        out << "],\"vertices\":[";
         for (std::size_t i = 0; i < ref.vertex_count; ++i) {
             if (i) out << ',';
             write_vec3(out, source.vertices[ref.first_vertex + i]);
