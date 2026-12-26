@@ -75,7 +75,8 @@ Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_ref
     append(geometry_payload, chunk(3U, extension_payload));
     return chunk(15U, geometry_payload);
 }
-Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false) {
+Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
+                 bool invalid_triangle_material = false, bool invalid_material_reference = false) {
     Bytes frame_struct;
     u32(frame_struct, 2U);
     append(frame_struct, frame(cycle ? 1 : -1));
@@ -85,7 +86,7 @@ Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false) {
     u32(geometry_list_struct, 1U);
     Bytes geometry_list_payload;
     append(geometry_list_payload, chunk(1U, geometry_list_struct));
-    append(geometry_list_payload, geometry());
+    append(geometry_list_payload, geometry(invalid_triangle_material, invalid_material_reference));
 
     Bytes atomic_struct;
     u32(atomic_struct, bad_atomic_frame ? 8U : 1U);
@@ -160,17 +161,23 @@ int main() {
                      "Atomic frame reference outside FrameList is rejected");
     }
 
-    const Bytes bad_reference_bytes = make_clump();
-    Bytes bad_reference_clump = make_clump();
-    const auto bad_reference_tree = colgen::dff::parse_dff_chunks(bad_reference_clump);
-    (void)bad_reference_bytes;
-    (void)bad_reference_tree;
+    const Bytes bad_material_reference = make_clump(false, false, false, true);
+    const auto bad_material_reference_tree = colgen::dff::parse_dff_chunks(bad_material_reference);
+    if (bad_material_reference_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(
+            bad_material_reference_tree.roots.front(), bad_material_reference);
+        ok &= expect(result.error == colgen::dff::DocumentError::MaterialReferenceOutOfRange,
+                     "MaterialList reference to a future/nonexistent slot is rejected");
+    }
 
-    Bytes invalid_reference_clump = make_clump();
-    // The dedicated fixture builder below is kept separate so byte offsets do not depend on chunk internals.
-    Bytes invalid_material_geometry = geometry(false, true);
-    (void)invalid_reference_clump;
-    (void)invalid_material_geometry;
+    const Bytes bad_triangle_material = make_clump(false, false, true, false);
+    const auto bad_triangle_material_tree = colgen::dff::parse_dff_chunks(bad_triangle_material);
+    if (bad_triangle_material_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(
+            bad_triangle_material_tree.roots.front(), bad_triangle_material);
+        ok &= expect(result.error == colgen::dff::DocumentError::MaterialIndexOutOfRange,
+                     "STRUCT triangle material index outside MaterialList is rejected");
+    }
 
     if (!ok) return EXIT_FAILURE;
     std::cout << "DFF document model tests passed\n";
