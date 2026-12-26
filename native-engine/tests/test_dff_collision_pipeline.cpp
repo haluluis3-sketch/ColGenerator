@@ -364,13 +364,12 @@ int main() {
                  "BinMesh fixture plugin is locatable for parity mutation");
     if (mismatched_plugin != nullptr) {
         // BinMesh payload: 12-byte header, 8-byte split header, then indices.
-        mismatched_bin_mesh[mismatched_plugin->payload_offset + 24U] = 2U;
-        mismatched_bin_mesh[mismatched_plugin->payload_offset + 28U] = 1U;
+        mismatched_bin_mesh[mismatched_plugin->payload_offset + 28U] = 0U;
         const auto parity_rejected = colgen::dff::generate_col_from_dff(
             mismatched_bin_mesh, "struct_binmesh_parity_mismatch", 50U);
         ok &= expect(!parity_rejected.ok &&
                      parity_rejected.error.find("STRUCT/BinMesh topology parity failed") != std::string::npos,
-                     "DFF intake rejects valid-index BinMesh when oriented topology diverges from STRUCT");
+                     "DFF intake rejects valid-index BinMesh when its undirected face identity diverges from STRUCT");
     }
 
     const Bytes invalid{0U, 1U, 2U};
