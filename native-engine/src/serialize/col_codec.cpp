@@ -102,7 +102,7 @@ bool serialized_model_matches(const ColModel& source,const ColModel& decoded,
  const std::size_t nul=expected_name.find('\\0');
  if(nul!=std::string::npos) expected_name.resize(nul);
  if(source.model_id!=decoded.model_id||source.format!=decoded.format||
-    expected_name!=decoded.model_name) return false;
+    source.uses_disks!=decoded.uses_disks||expected_name!=decoded.model_name) return false;
  const auto same_vec3f=[](const Vec3f& a,const Vec3f& b) {
   return a.x==b.x&&a.y==b.y&&a.z==b.z;
  };
@@ -382,7 +382,8 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  if(v3&&!m.shadow_vertices.empty()){svo=rel(b.size());for(const auto& v:m.shadow_vertices){std::int16_t x,y,z;encode(v.x,x);encode(v.y,y);encode(v.z,z);put(b,x);put(b,y);put(b,z);}while(b.size()%4)b.push_back(0);sfo=m.shadow_faces.empty()?0u:rel(b.size());put_faces(b,m.shadow_faces);}
  if(b.size()>std::numeric_limits<std::uint32_t>::max()+std::size_t(8)){error(r.diagnostics,"ERR_COL_SIZE_LIMIT","COL buffer exceeds 32-bit size field.");return r;}
  patch32(b,4,static_cast<std::uint32_t>(b.size()-8));
- const std::uint32_t flags=(m.spheres.empty()&&m.boxes.empty()&&m.faces.empty()?0u:kColFlagNotEmpty)|
+ const std::uint32_t flags=(m.uses_disks?kColFlagUsesDisks:0u)|
+     (m.spheres.empty()&&m.boxes.empty()&&m.faces.empty()?0u:kColFlagNotEmpty)|
      (m.shadow_faces.empty()?0u:kColFlagShadowMesh);
  patch16(b,t,static_cast<std::uint16_t>(m.spheres.size()));
  patch16(b,t+2,static_cast<std::uint16_t>(m.boxes.size()));
@@ -471,6 +472,7 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  }
  const std::uint32_t sc=sc16,bc=bc16;
  fc=fc16;
+ r.model.uses_disks=(flags&kColFlagUsesDisks)!=0u;
  if(sc>kMaxRecords||bc>kMaxRecords||sfc>kMaxRecords){
   error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;
  }
