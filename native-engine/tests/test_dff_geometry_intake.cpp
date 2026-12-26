@@ -103,8 +103,11 @@ int main() {
         ok &= expect(g.triangle_material_indices.size() == 2U &&
             g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U &&
             g.triangle_material_slots.size() == 2U &&
-            g.triangle_material_slots[0] == 1U && g.triangle_material_slots[1] == 1U,
-            "Material definition identities and original MaterialList slots are both retained");
+            g.triangle_material_slots[0] == 1U && g.triangle_material_slots[1] == 1U &&
+            g.triangle_material_local_definitions.size() == 2U &&
+            g.triangle_material_local_definitions[0] == 0U &&
+            g.triangle_material_local_definitions[1] == 0U,
+            "Global source identities, local material ordinals, and original MaterialList slots remain distinct");
         ok &= expect(g.source_struct_triangles.size() == 2U &&
             g.source_bin_mesh_triangles.size() == 2U &&
             g.source_struct_triangles[0].vertex0 == 0U &&
