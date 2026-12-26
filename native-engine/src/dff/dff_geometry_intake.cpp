@@ -711,7 +711,7 @@ DffGeometryIntakeResult intake_dff_geometry(
                                      geometry.struct_triangle_material_bindings,
                                      data.bin_mesh_triangles,
                                      geometry.bin_mesh_triangle_material_bindings)) {
-            return fail("DFF STRUCT/BinMesh topology parity failed: oriented faces or resolved material definitions differ.");
+            return fail("DFF STRUCT/BinMesh topology parity failed: undirected face identities or resolved material definitions differ.");
         }
 
         if (geometry.bin_mesh_split_material_bindings.size() != data.bin_mesh_splits.size()) {
