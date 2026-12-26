@@ -140,6 +140,11 @@ void test_fingerprint_covers_geometry_and_metadata_arrays() {
     assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 
     b = fixture();
+    b.frames.push_back(FrameNode{});
+    b.frames.back().source_transform_bits[0] = 0x80000000U;
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
     b.materials.push_back(MaterialRef{});
     b.materials.back().ambient = 0.75F;
     assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
