@@ -40,6 +40,11 @@ struct FaceQuantizationReport {
     std::size_t quantized_degenerate_face_count=0;
     std::size_t flipped_face_count=0;
     std::size_t invalid_face_count=0;
+    // SIZE_MAX means that no face of the corresponding class was observed.
+    std::size_t first_source_degenerate_face_index=static_cast<std::size_t>(-1);
+    std::size_t first_quantized_degenerate_face_index=static_cast<std::size_t>(-1);
+    std::size_t first_flipped_face_index=static_cast<std::size_t>(-1);
+    std::size_t first_invalid_face_index=static_cast<std::size_t>(-1);
     double minimum_quantized_area=0.0;
     double maximum_normal_deviation_degrees=0.0;
 };
