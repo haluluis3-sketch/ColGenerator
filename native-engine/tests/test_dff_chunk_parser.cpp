@@ -84,6 +84,18 @@ int main() {
                      colgen::dff::ParseError::MultipleClumps,
                  "multiple top-level CLUMPs must be rejected");
 
+    colgen::dff::ParseLimits size_limits;
+    size_limits.max_file_bytes = clump.size() - 1U;
+    ok &= expect(colgen::dff::parse_dff_chunks(clump, size_limits).error ==
+                     colgen::dff::ParseError::FileTooLarge,
+                 "file-size limit must be enforced");
+
+    colgen::dff::ParseLimits invalid_limits;
+    invalid_limits.max_depth = 0U;
+    ok &= expect(colgen::dff::parse_dff_chunks(clump, invalid_limits).error ==
+                     colgen::dff::ParseError::InvalidLimits,
+                 "invalid parser limits must be rejected");
+
     colgen::dff::ParseLimits tiny_limits;
     tiny_limits.max_chunks = 1U;
     ok &= expect(colgen::dff::parse_dff_chunks(clump, tiny_limits).error ==
