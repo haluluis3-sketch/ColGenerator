@@ -73,6 +73,8 @@ class RealDffParityInstrumentedTest {
         val hostStages = hostReport.getJSONObject("stages")
         val hostDff = hostStages.getJSONObject("dff_intake")
         val hostCol = hostStages.getJSONObject("col3_generation")
+        val executionId = hostReport.optString("execution_id").takeIf { it.isNotBlank() }
+        val provenance = hostReport.optJSONObject("provenance")
 
         val fixtureSha = sha256(fixtureBytes)
         val differences = JSONArray()
@@ -134,6 +136,8 @@ class RealDffParityInstrumentedTest {
                 fixtureBytes = fixtureBytes.size,
                 status = "FAIL",
                 runtimeStatus = runtimeStatus,
+                executionId = executionId,
+                provenance = provenance,
                 message = "Android native DFF processing failed.",
                 differences = differences,
                 details = JSONObject()
@@ -221,6 +225,8 @@ class RealDffParityInstrumentedTest {
             fixtureBytes = fixtureBytes.size,
             status = status,
             runtimeStatus = runtimeStatus,
+            executionId = executionId,
+            provenance = provenance,
             message = if (status == "PASS") {
                 "Android JNI executed the same C++ core and reproduced the host COL3 bytes."
             } else {
@@ -240,6 +246,8 @@ class RealDffParityInstrumentedTest {
         fixtureBytes: Int,
         status: String,
         runtimeStatus: String,
+        executionId: String? = null,
+        provenance: JSONObject? = null,
         message: String,
         differences: JSONArray,
         details: JSONObject
@@ -294,6 +302,8 @@ class RealDffParityInstrumentedTest {
                         }
                     )
             )
+        executionId?.let { report.put("execution_id", it) }
+        provenance?.let { report.put("provenance", JSONObject(it.toString())) }
         reportFile.writeText(report.toString(2))
     }
 

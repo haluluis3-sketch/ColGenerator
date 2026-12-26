@@ -78,6 +78,28 @@ def main() -> int:
             host["engine"].get("commit"), android["engine"].get("commit"),
             "Host and Android reports were not built from the same commit.",
         ))
+    host_intake = host["stages"].get("dff_intake", {})
+    if isinstance(host_intake, dict) and host_intake.get("status") == "PASS":
+        host_execution = host.get("execution_id")
+        android_execution = android.get("execution_id")
+        if not isinstance(host_execution, str) or not host_execution:
+            merged["differences"].append(mismatch(
+                "DIFF_MISSING_EXECUTION_ID", "$.execution_id",
+                "non-empty deterministic execution identity", host_execution,
+                "Host report claims DFF intake PASS without an execution identity.",
+            ))
+        if not isinstance(android_execution, str) or not android_execution:
+            merged["differences"].append(mismatch(
+                "DIFF_MISSING_EXECUTION_ID", "$.execution_id",
+                "non-empty deterministic execution identity", android_execution,
+                "Android report does not carry the host execution identity.",
+            ))
+        elif isinstance(host_execution, str) and host_execution != android_execution:
+            merged["differences"].append(mismatch(
+                "DIFF_EXECUTION_IDENTITY", "$.execution_id",
+                host_execution, android_execution,
+                "Host and Android reports belong to different verification executions.",
+            ))
 
     merged["engine"]["abi"] = android["engine"].get("abi", "unknown")
     merged["engine"]["device"] = android["engine"].get("device", "unknown")

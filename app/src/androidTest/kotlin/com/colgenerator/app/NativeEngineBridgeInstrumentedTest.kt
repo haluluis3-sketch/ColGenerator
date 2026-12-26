@@ -144,6 +144,13 @@ class NativeEngineBridgeInstrumentedTest {
             .put("engine", engine)
             .put("stages", stages)
             .put("differences", differences)
+            .apply {
+                val executionId = hostReport.optString("execution_id")
+                if (executionId.isNotBlank()) put("execution_id", executionId)
+                hostReport.optJSONObject("provenance")?.let {
+                    put("provenance", JSONObject(it.toString()))
+                }
+            }
             .put(
                 "release_gate",
                 JSONObject()

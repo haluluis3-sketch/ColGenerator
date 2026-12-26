@@ -58,6 +58,10 @@ def main() -> int:
             "message": "Android instrumentation report was synthesized as BLOCKED because runtime evidence is absent.",
         },
     }
+    if isinstance(host.get("execution_id"), str) and host["execution_id"]:
+        report["execution_id"] = host["execution_id"]
+    if isinstance(host.get("provenance"), dict):
+        report["provenance"] = dict(host["provenance"])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report["release_gate"], indent=2))
