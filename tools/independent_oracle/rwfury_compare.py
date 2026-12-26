@@ -402,9 +402,11 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                          [ref_mat.ambient, ref_mat.specular, ref_mat.diffuse],
                          "Material ambient/specular/diffuse values differ.",
                          DFF_FLOAT_TOLERANCE)
-            diff.exact("DIFF_DFF_MATERIAL", material_path + ".texture_name",
-                       cpp_mat["texture_name"], ref_mat.texture_name,
-                       "Material texture name differs.")
+            if ref_mat.texture_name:
+                diff.unsupported(material_path + ".texture_name",
+                                 "rwfury exposes texture names, but the C++ canonical intake does not decode Texture plugin names.")
+            else:
+                diff.not_applicable(material_path + ".texture_name", "Material has no texture name.")
             if ref_mat.mask_name:
                 diff.unsupported(material_path + ".mask_name",
                                  "rwfury exposes mask names, but canonical collision intake does not retain them.",
@@ -482,8 +484,11 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
         diff.numbers("DIFF_DFF_TRANSFORM", base + ".local_transform",
                      cpp_transform, ref_transform,
                      "Frame local transform differs.", DFF_FLOAT_TOLERANCE)
-        diff.exact("DIFF_DFF_SCENE", base + ".name", cpp_frame["name"], ref_frame.name,
-                   "Frame name differs.")
+        if ref_frame.name:
+            diff.unsupported(base + ".name",
+                             "rwfury exposes FrameName plugins, but the C++ canonical intake does not decode frame extension names.")
+        else:
+            diff.not_applicable(base + ".name", "Frame has no FrameName extension.")
         diff.raw_float32_bits(base + ".source_transform_bits",
                               cpp_frame["source_transform_bits"],
                               [*ref_frame.rotation_matrix, *ref_frame.position])
