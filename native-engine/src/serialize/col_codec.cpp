@@ -8,7 +8,8 @@
 
 namespace colgen::col {
 namespace {
-constexpr std::size_t kName=20, kBase=32, kBounds=40, kTable=72;
+// GTA SA FileHeader stores char modelName[22] followed by uint16 modelId.
+constexpr std::size_t kName=22, kBase=32, kBounds=40, kTable=72;
 constexpr std::size_t kCol2TableBytes=36, kCol3TableBytes=48;
 constexpr std::size_t kMaxRecords=1000000;
 constexpr std::uint32_t kColFlagUsesDisks=1u;
@@ -366,7 +367,7 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
  const char* magic=c.target_format==ColTargetFormat::Col2?"COL2":(c4?"COL4":"COL3");
  b.insert(b.end(),magic,magic+4);put<std::uint32_t>(b,0);
  char name[kName]{};const auto len=std::min(m.model_name.size(),kName-1);std::memcpy(name,m.model_name.data(),len);b.insert(b.end(),name,name+kName);
- put(b,m.model_id);put<std::uint16_t>(b,0);
+ put(b,m.model_id);
  putv3f(b,m.bounds_min);putv3f(b,m.bounds_max);putv3f(b,m.bounds_center);putf(b,m.bounds_radius);
  const std::size_t t=b.size();b.resize(t+table_bytes,0);
  const auto so=m.spheres.empty()?0u:rel(b.size());
@@ -448,7 +449,7 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
  }
  const std::size_t end=static_cast<std::size_t>(fs)+8u;
  char name[kName+1]{};std::memcpy(name,d+8,kName);r.model.model_name=name;r.model.format=fmt;
- if(!get(d,n,28,r.model.model_id)||!getv3f(d,n,32,r.model.bounds_min)||
+ if(!get(d,n,30,r.model.model_id)||!getv3f(d,n,32,r.model.bounds_min)||
     !getv3f(d,n,44,r.model.bounds_max)||!getv3f(d,n,56,r.model.bounds_center)||
     !getf(d,n,68,r.model.bounds_radius)||!valid_bounds(r.model)){
   error(r.diagnostics,"ERR_COL_BOUNDS","Invalid or non-finite bounding volume.");return r;
