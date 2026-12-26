@@ -46,8 +46,12 @@ struct GeometryRef {
     std::uint32_t first_bin_mesh_split = 0;
     std::uint32_t bin_mesh_split_count = 0;
     std::uint32_t bin_mesh_face_type = 0;
+    std::uint32_t morph_target_count = 0;
     std::array<double, 4> morph_target_sphere{};
+    bool has_positions = false;
     bool has_normals = false;
+    bool has_bin_mesh = false;
+    bool bin_mesh_indices_present = false;
     std::uint8_t uv_set_count = 0;
     bool has_vertex_colors = false;
 };
@@ -57,6 +61,7 @@ struct AtomicRef {
     std::int32_t frame_id = -1;
     std::uint32_t geometry_index = 0;
     std::uint32_t source_flags = 0;
+    std::uint32_t source_reserved = 0;
 };
 
 struct MaterialRef {
@@ -64,6 +69,8 @@ struct MaterialRef {
     std::uint32_t source_geometry_index = 0;
     std::uint32_t source_definition_index = 0;
     std::uint32_t renderware_flags = 0;
+    std::uint32_t source_reserved = 0;
+    std::uint32_t textured_marker = 0;
     std::array<std::uint8_t, 4> color_rgba{};
     bool textured = false;
     float ambient = 0.0F;
