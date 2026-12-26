@@ -129,8 +129,9 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     r.diagnostics.level=ValidationLevel::L2_GeometricIntegrity;
     r.geometry.validation_level=ValidationLevel::L2_GeometricIntegrity;
 
-    const double eps=(std::isfinite(config.duplicate_vertex_epsilon) && config.duplicate_vertex_epsilon>0)
-        ? config.duplicate_vertex_epsilon : 1e-6;
+    const double eps=(std::isfinite(config.duplicate_vertex_epsilon) && config.duplicate_vertex_epsilon>=0)
+        ? config.duplicate_vertex_epsilon : 0.0;
+    const double bucket_epsilon=std::max(eps,1e-12);
     const double area_eps=(std::isfinite(config.zero_area_epsilon) && config.zero_area_epsilon>=0)
         ? config.zero_area_epsilon : 1e-12;
     const double horizontal_min=std::clamp(config.horizontal_normal_z_min,-1.0,1.0);
@@ -159,9 +160,70 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         return r;
     }
 
+    const bool has_vertex_normals=input.normals.size()==input.vertices.size();
+    const bool has_vertex_colors=input.vertex_colors_rgba.size()==input.vertices.size()*4U;
+    const bool has_valid_uv_layout=std::all_of(input.uv_sets.begin(),input.uv_sets.end(),
+        [&](const std::vector<float>& set){return set.size()==input.vertices.size()*2U;});
+    if ((!input.normals.empty() && !has_vertex_normals) ||
+        (!input.vertex_colors_rgba.empty() && !has_vertex_colors) || !has_valid_uv_layout) {
+        r.geometry.validation_status=ValidationStatus::Invalid;
+        r.diagnostics.status=ValidationStatus::Invalid;
+        add_error(r.diagnostics,"ERR_GEOM_ATTRIBUTE_LAYOUT",
+                  "Vertex normals, UV sets, or prelight colors do not match the source vertex count",
+                  ErrorSeverity::Error,"Reject malformed per-vertex attribute arrays before reconstruction");
+        return r;
+    }
+
+    // A weld is permitted only when both vertices have the same incident
+    // material/component signature and identical per-vertex seam attributes.
+    // Per-face material data remains attached to each triangle after remapping.
+    std::vector<std::vector<std::uint32_t>> material_signatures(input.vertices.size());
+    std::vector<std::vector<std::uint32_t>> component_signatures(input.vertices.size());
+    for (std::size_t ti=0;ti<input.triangles.size();++ti) {
+        const auto& tri=input.triangles[ti];
+        if (tri.i0>=input.vertices.size() || tri.i1>=input.vertices.size() || tri.i2>=input.vertices.size()) continue;
+        const std::uint32_t material=ti<input.triangle_material_indices.size()
+            ? input.triangle_material_indices[ti] : 0U;
+        const std::uint32_t component=ti<input.triangle_component_ids.size()
+            ? input.triangle_component_ids[ti] : 0U;
+        for (const auto index:{tri.i0,tri.i1,tri.i2}) {
+            material_signatures[index].push_back(material);
+            component_signatures[index].push_back(component);
+        }
+    }
+    for (std::size_t i=0;i<input.vertices.size();++i) {
+        auto& materials=material_signatures[i];
+        auto& components=component_signatures[i];
+        std::sort(materials.begin(),materials.end());
+        materials.erase(std::unique(materials.begin(),materials.end()),materials.end());
+        std::sort(components.begin(),components.end());
+        components.erase(std::unique(components.begin(),components.end()),components.end());
+    }
+
+    auto compatible_attributes=[&](std::size_t source,std::uint32_t candidate) {
+        if (material_signatures[source]!=material_signatures[candidate] ||
+            component_signatures[source]!=component_signatures[candidate]) return false;
+        if (has_vertex_normals) {
+            const auto& a=input.normals[source];
+            const auto& b=input.normals[candidate];
+            if (a.x!=b.x || a.y!=b.y || a.z!=b.z) return false;
+        }
+        for (const auto& set:input.uv_sets) {
+            const std::size_t a=source*2U,b=static_cast<std::size_t>(candidate)*2U;
+            if (set[a]!=set[b] || set[a+1U]!=set[b+1U]) return false;
+        }
+        if (has_vertex_colors) {
+            const std::size_t a=source*4U,b=static_cast<std::size_t>(candidate)*4U;
+            for (std::size_t channel=0;channel<4U;++channel)
+                if (input.vertex_colors_rgba[a+channel]!=input.vertex_colors_rgba[b+channel]) return false;
+        }
+        return true;
+    };
+
     std::vector<Vec3d> vertices;
     std::vector<Vec3d> clean_normals;
-    const bool has_vertex_normals=input.normals.size()==input.vertices.size();
+    std::vector<std::vector<float>> clean_uv_sets(input.uv_sets.size());
+    std::vector<std::uint8_t> clean_vertex_colors;
     std::vector<std::uint32_t> remap(input.vertices.size());
     std::map<QuantizedKey,std::vector<std::uint32_t>> buckets;
     Aabb3d bounds{};
@@ -174,25 +236,38 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
                       ErrorSeverity::Error,"Reject or sanitize non-finite coordinates at the source boundary");
             return r;
         }
-        const QuantizedKey key{quantize(v.x,eps),quantize(v.y,eps),quantize(v.z,eps)};
+        const QuantizedKey key{quantize(v.x,bucket_epsilon),quantize(v.y,bucket_epsilon),quantize(v.z,bucket_epsilon)};
         bool found=false;
+        bool seam_candidate=false;
         for (int dx=-1;dx<=1 && !found;++dx)
             for (int dy=-1;dy<=1 && !found;++dy)
                 for (int dz=-1;dz<=1 && !found;++dz) {
                     const QuantizedKey probe{key.x+dx,key.y+dy,key.z+dz};
                     const auto it=buckets.find(probe);
                     if (it==buckets.end()) continue;
-                    for (auto candidate:it->second)
-                        if (near(v,vertices[candidate],eps)) {
-                            remap[i]=candidate; found=true; ++r.duplicate_vertex_count; break;
-                        }
+                    for (auto candidate:it->second) {
+                        if (!near(v,vertices[candidate],eps)) continue;
+                        if (!compatible_attributes(i,candidate)) { seam_candidate=true; continue; }
+                        remap[i]=candidate; found=true; ++r.duplicate_vertex_count; break;
+                    }
                 }
         if (!found) {
             const auto index=static_cast<std::uint32_t>(vertices.size());
             vertices.push_back(v); remap[i]=index; buckets[key].push_back(index);
             if (has_vertex_normals) clean_normals.push_back(input.normals[i]);
+            for (std::size_t set_index=0;set_index<input.uv_sets.size();++set_index) {
+                const auto& source_set=input.uv_sets[set_index];
+                clean_uv_sets[set_index].push_back(source_set[i*2U]);
+                clean_uv_sets[set_index].push_back(source_set[i*2U+1U]);
+            }
+            if (has_vertex_colors) {
+                const std::size_t color_offset=i*4U;
+                for (std::size_t channel=0;channel<4U;++channel)
+                    clean_vertex_colors.push_back(input.vertex_colors_rgba[color_offset+channel]);
+            }
             expand_bounds(bounds,v);
         }
+        if (seam_candidate && !found) ++r.seam_protected_vertex_count;
     }
 
     struct Tri { TriangleIndices indices; std::uint32_t material,component,source; Vec3d normal; double area; };
@@ -293,6 +368,8 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
     r.geometry.triangle_material_indices=std::move(materials);
     r.geometry.triangle_component_ids=std::move(components);
     if (has_vertex_normals) r.geometry.normals=std::move(clean_normals); else r.geometry.normals.clear();
+    r.geometry.uv_sets=std::move(clean_uv_sets);
+    if (has_vertex_colors) r.geometry.vertex_colors_rgba=std::move(clean_vertex_colors);
     r.geometry.bounds_aabb=bounds;
     if (bounds.valid) {
         const Vec3d center{(bounds.min.x+bounds.max.x)*0.5,(bounds.min.y+bounds.max.y)*0.5,(bounds.min.z+bounds.max.z)*0.5};
@@ -311,6 +388,8 @@ GeometryReconstructionResult reconstruct_geometry(const CanonicalGeometry& input
         r.geometry.geometric_facts.push_back({id,std::to_string(value)});
     };
     fact("clean_vertex_count",r.geometry.vertices.size());
+    fact("welded_duplicate_vertex_count",r.duplicate_vertex_count);
+    fact("seam_protected_vertex_count",r.seam_protected_vertex_count);
     fact("valid_triangle_count",r.valid_triangle_count);
     fact("connected_component_count",roots.size());
     fact("boundary_edge_count",r.boundary_edge_count);
