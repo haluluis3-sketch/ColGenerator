@@ -19,7 +19,7 @@ public final class NativeEngineBridge {
     }
 
     private native String nativeGetContractVersion();
-    private native boolean nativeProbeCanonicalContract(String modelName);
+    private native double[] nativeAnalyzeGeometry(String modelName, double[] verticesXyz, int[] triangleIndices);
     private native long[] nativeInspectPayload(byte[] payload);
     private native void nativeThrowForTest();
 
@@ -52,6 +52,54 @@ public final class NativeEngineBridge {
         verifyConcurrentCalls(bridge);
 
         System.out.println("ARM64_HOST_JNI_OK");
+    }
+
+    private static void verifyNativeGeometryAnalysis(NativeEngineBridge bridge) {
+        double[] vertices = {
+                -0.5, 0.0, 0.0,  1.5, 0.0, 0.0,
+                 1.5, 0.0, 2.6, -0.5, 0.0, 2.6,
+                 0.0, 0.0, 0.2,  1.0, 0.0, 0.2,
+                 1.0, 0.0, 2.2,  0.0, 0.0, 2.2
+        };
+        int[] triangles = {
+                0, 1, 5,  0, 5, 4,
+                1, 2, 6,  1, 6, 5,
+                2, 3, 7,  2, 7, 6,
+                3, 0, 4,  3, 4, 7
+        };
+
+        double[] result = bridge.nativeAnalyzeGeometry("arm64-doorway-fixture", vertices, triangles);
+        require(result != null && result.length == 27, "native geometry result shape mismatch");
+        require(result[0] == 1.0, "native geometry result schema mismatch");
+        require(result[1] == 8.0 && result[2] == 8.0, "native input counts mismatch");
+        require(result[3] == 8.0 && result[4] == 8.0, "native reconstructed mesh counts mismatch");
+        require(result[5] == 0.0 && result[6] == 0.0 && result[7] == 0.0,
+                "valid fixture was reported as malformed");
+        require(result[11] == 1.0, "connected component count mismatch");
+        require(result[12] == 1.0, "doorway opening was not detected");
+        require(result[15] == 1.0, "structural analysis did not complete");
+        require(result[17] == 1.0, "geometry bounds are missing");
+        require(Math.abs(result[18] - (-0.5)) < 1e-9, "minimum X bound mismatch");
+        require(Math.abs(result[21] - 1.5) < 1e-9, "maximum X bound mismatch");
+        require(Math.abs(result[23] - 2.6) < 1e-9, "maximum Z bound mismatch");
+        require(result[24] > 0.9 && result[24] < 1.1, "doorway clearance mismatch");
+
+        try {
+            bridge.nativeAnalyzeGeometry("negative-index", vertices, new int[] {-1, 0, 0});
+            throw new AssertionError("negative triangle indices must be rejected");
+        } catch (IllegalArgumentException expected) {
+            // Invalid index sign is rejected at the JNI boundary.
+        }
+
+        double[] invalid = bridge.nativeAnalyzeGeometry(
+                "out-of-range-index",
+                new double[] {0, 0, 0, 1, 0, 0, 0, 1, 0},
+                new int[] {0, 1, 99}
+        );
+        require(invalid != null && invalid[5] == 1.0 && invalid[4] == 0.0,
+                "out-of-range indices were not reported by reconstruction");
+        require(invalid[15] == 0.0 && invalid[12] == 0.0,
+                "structural analysis ran on invalid reconstructed geometry");
     }
 
     private static void verifyPayload(NativeEngineBridge bridge, byte[] payload) {
