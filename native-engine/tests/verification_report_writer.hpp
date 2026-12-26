@@ -113,6 +113,7 @@ inline bool write_dff_canonical(const std::string& path,
                 << ",\"reserved\":" << material.source_reserved
                 << ",\"textured_marker\":" << material.textured_marker
                 << ",\"textured\":" << (material.textured ? "true" : "false")
+                << ",\"texture_name\":" << std::quoted(material.texture_name)
                 << ",\"color_rgba\":[";
             for (std::size_t c = 0; c < material.color_rgba.size(); ++c) {
                 if (c) out << ',';
@@ -141,6 +142,7 @@ inline bool write_dff_canonical(const std::string& path,
         out << "{\"id\":" << frame.frame_id
             << ",\"parent\":" << frame.parent_frame_id
             << ",\"flags\":" << frame.source_flags
+            << ",\"name\":" << std::quoted(frame.name)
             << ",\"finite\":" << (frame.source_transform_finite ? "true" : "false")
             << ",\"source_transform_bits\":[";
         for (std::size_t j = 0; j < frame.source_transform_bits.size(); ++j) {
