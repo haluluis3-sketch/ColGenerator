@@ -18,6 +18,10 @@ struct FrameNode {
     Mat4d world_transform{};
     bool negative_determinant = false;
     std::uint32_t source_flags = 0;
+    std::array<std::uint32_t, 12> source_transform_bits{};
+    bool source_transform_finite = true;
+    std::uint32_t first_non_finite_component = 0xffffffffU;
+    std::uint32_t first_non_finite_bits = 0U;
 };
 
 struct GeometryRef {
