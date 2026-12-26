@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import math
+import platform
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from rwfury import Col, Dff
 from rwfury.dff_parts.mesh_export import expand_bin_mesh_indices
 
 RW_FURY_VERSION = "0.6.1"
+RW_FURY_SOURCE_REVISION = "24d7460bf3ff1f8171d45e086774aba596fd3bed"
 CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
 VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1":
@@ -109,6 +111,21 @@ def combine_diagnostics(
         for item in oracle
     )
     return combined
+
+
+def compute_execution_identity(
+    schema: str, fixture_sha256: str, col3_sha256: str, cpp_commit: str,
+) -> str:
+    identity = {
+        "schema": schema,
+        "fixture_sha256": fixture_sha256,
+        "col3_sha256": col3_sha256,
+        "cpp_commit": cpp_commit,
+        "rwfury_version": RW_FURY_VERSION,
+        "rwfury_source_revision": RW_FURY_SOURCE_REVISION,
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def flatten_pairs(values: list[tuple[float, float]]) -> list[float]:
@@ -336,12 +353,43 @@ def main() -> int:
     report = json.loads(args.cpp_report.read_text(encoding="utf-8"))
     if report.get("schema") != VERIFICATION_CONTRACT["schema"]:
         raise SystemExit("unsupported C++ verification report schema")
+    try:
+        from importlib.metadata import version as package_version
+        installed_version = package_version("rwfury")
+    except Exception as error:
+        raise SystemExit(f"unable to identify installed rwfury package: {error}") from error
+    if installed_version != RW_FURY_VERSION:
+        raise SystemExit(
+            f"rwfury version mismatch: expected {RW_FURY_VERSION}, found {installed_version}"
+        )
     canonical_dff = json.loads(args.canonical_dff.read_text(encoding="utf-8"))
     canonical_col3 = json.loads(args.canonical_col3.read_text(encoding="utf-8"))
     dff_bytes = args.dff.read_bytes()
     col3_bytes = args.col3.read_bytes()
     source_sha = hashlib.sha256(dff_bytes).hexdigest()
     col3_sha = hashlib.sha256(col3_bytes).hexdigest()
+    cpp_commit = str(report.get("engine", {}).get("commit", ""))
+    execution_id = compute_execution_identity(
+        VERIFICATION_CONTRACT["schema"], source_sha, col3_sha, cpp_commit
+    )
+    report["execution_id"] = execution_id
+    report["provenance"] = {
+        "schema": VERIFICATION_CONTRACT["schema"],
+        "contract_file": CONTRACT_PATH.name,
+        "execution_id": execution_id,
+        "fixture_id": report.get("fixture", {}).get("id"),
+        "fixture_sha256": source_sha,
+        "fixture_byte_size": len(dff_bytes),
+        "col3_sha256": col3_sha,
+        "col3_byte_size": len(col3_bytes),
+        "cpp_commit": cpp_commit,
+        "rwfury_version": RW_FURY_VERSION,
+        "rwfury_source_revision": RW_FURY_SOURCE_REVISION,
+        "host_platform": platform.system(),
+        "host_architecture": platform.machine(),
+        "processing_config_sha256": None,
+        "processing_config_status": "UNAVAILABLE",
+    }
 
     identity_diff = Differential()
     dff_diff = Differential()
