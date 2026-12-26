@@ -45,3 +45,36 @@ else()
 endif()
 
 add_test(NAME ColgenStructuralAnalysisTests COMMAND colgen_structural_analysis_tests)
+
+add_executable(colgen_dff_chunk_parser_tests test_dff_chunk_parser.cpp)
+target_link_libraries(colgen_dff_chunk_parser_tests PRIVATE colgen_contracts colgen_dff)
+
+if(MSVC)
+    target_compile_options(colgen_dff_chunk_parser_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_dff_chunk_parser_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenDffChunkParserTests COMMAND colgen_dff_chunk_parser_tests)
+
+add_executable(colgen_dff_geometry_decoder_tests test_dff_geometry_decoder.cpp)
+target_link_libraries(colgen_dff_geometry_decoder_tests PRIVATE colgen_contracts colgen_dff)
+
+if(MSVC)
+    target_compile_options(colgen_dff_geometry_decoder_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_dff_geometry_decoder_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenDffGeometryDecoderTests COMMAND colgen_dff_geometry_decoder_tests)
+
+add_executable(colgen_dff_document_model_tests test_dff_document_model.cpp)
+target_link_libraries(colgen_dff_document_model_tests PRIVATE colgen_contracts colgen_dff)
+
+if(MSVC)
+    target_compile_options(colgen_dff_document_model_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_dff_document_model_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenDffDocumentModelTests COMMAND colgen_dff_document_model_tests)
