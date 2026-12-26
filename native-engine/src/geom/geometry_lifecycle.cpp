@@ -349,6 +349,13 @@ SourceGeometry::SourceGeometry(std::shared_ptr<const CanonicalGeometry> geometry
       source_id_(std::move(source_id)),
       content_fingerprint_(std::move(content_fingerprint)) {}
 
+std::string compute_sha256_hex(const std::uint8_t* data, std::size_t size) {
+    if (data == nullptr && size != 0) return {};
+    Sha256 hash;
+    if (size != 0) hash.update(data, size);
+    return hash.finish();
+}
+
 std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     Sha256 hash;
     hash.string(geometry.model_name);
