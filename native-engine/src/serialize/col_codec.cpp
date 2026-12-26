@@ -11,6 +11,7 @@ namespace {
 constexpr std::size_t kName=20, kBase=32, kBounds=40, kTable=72;
 constexpr std::size_t kCol2TableBytes=36, kCol3TableBytes=48;
 constexpr std::size_t kMaxRecords=1000000;
+constexpr std::uint32_t kColFlagUsesDisks=1u;
 constexpr std::uint32_t kColFlagNotEmpty=2u;
 constexpr std::uint32_t kColFlagFaceGroups=8u;
 constexpr std::uint32_t kColFlagShadowMesh=16u;
@@ -175,8 +176,10 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
     !valid_indices(m.vertices,m.faces)||!valid_indices(m.shadow_vertices,m.shadow_faces)){
   error(r.diagnostics,"ERR_COL_MODEL_INVALID","Invalid bounds, non-finite coordinates, primitive limit, or face index.");return r;
  }
- if(m.spheres.size()>std::numeric_limits<std::uint16_t>::max()||m.boxes.size()>std::numeric_limits<std::uint16_t>::max()){
-  error(r.diagnostics,"ERR_COL_PRIMITIVE_COUNT","COL sphere and box counts are limited by their 16-bit header fields.");return r;
+ if(m.spheres.size()>std::numeric_limits<std::uint16_t>::max()||
+    m.boxes.size()>std::numeric_limits<std::uint16_t>::max()||
+    m.faces.size()>std::numeric_limits<std::uint16_t>::max()){
+  error(r.diagnostics,"ERR_COL_PRIMITIVE_COUNT","COL sphere, box, and face counts are limited by their 16-bit header fields.");return r;
  }
  if(m.vertices.empty()!=m.faces.empty()){
   error(r.diagnostics,"ERR_COL_VERTEX_FACE_PAIR","The COL body has no standalone vertex count; main collision vertices and faces must either both be present or both be empty.");return r;
@@ -237,7 +240,9 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
      (m.shadow_faces.empty()?0u:kColFlagShadowMesh);
  patch16(b,t,static_cast<std::uint16_t>(m.spheres.size()));
  patch16(b,t+2,static_cast<std::uint16_t>(m.boxes.size()));
- patch32(b,t+4,static_cast<std::uint32_t>(m.faces.size()));
+ patch16(b,t+4,static_cast<std::uint16_t>(m.faces.size()));
+ b[t+6]=0u; // nLines (unsupported by this writer)
+ b[t+7]=0u; // Native header alignment byte
  patch32(b,t+8,flags);
  patch32(b,t+12,so);patch32(b,t+16,bo);patch32(b,t+20,0u);
  patch32(b,t+24,vo);patch32(b,t+28,fo);patch32(b,t+32,0u);
@@ -299,18 +304,21 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
 
  // GTA SA stores sphere/box counts as packed uint16 fields, then face count and flags.
  // Vertex count is not stored: infer it from the vertex-to-face section extent.
- std::uint16_t sc16=0,bc16=0;
- std::uint32_t fc=0,flags=0,so=0,bo=0,lo=0,vo=0,fo=0,reserved_offset=0;
+ std::uint16_t sc16=0,bc16=0,fc16=0;
+ std::uint8_t line_count=0,header_alignment=0;
+ std::uint32_t fc=0,flags=0,so=0,bo=0,lo=0,vo=0,fo=0,planes_offset=0;
  std::uint32_t sfc=0,svo=0,sfo=0;
- if(!get(d,n,72,sc16)||!get(d,n,74,bc16)||!get(d,n,76,fc)||
+ if(!get(d,n,72,sc16)||!get(d,n,74,bc16)||!get(d,n,76,fc16)||
+    !get(d,n,78,line_count)||!get(d,n,79,header_alignment)||
     !get(d,n,80,flags)||!get(d,n,84,so)||!get(d,n,88,bo)||
     !get(d,n,92,lo)||!get(d,n,96,vo)||!get(d,n,100,fo)||
-    !get(d,n,104,reserved_offset)||
+    !get(d,n,104,planes_offset)||
     (v3&&(!get(d,n,108,sfc)||!get(d,n,112,svo)||!get(d,n,116,sfo)))){
   error(r.diagnostics,"ERR_COL_TABLE","Truncated or invalid COL section table.");return r;
  }
  const std::uint32_t sc=sc16,bc=bc16;
- if(sc>kMaxRecords||bc>kMaxRecords||fc>kMaxRecords||sfc>kMaxRecords){
+ fc=fc16;
+ if(sc>kMaxRecords||bc>kMaxRecords||sfc>kMaxRecords){
   error(r.diagnostics,"ERR_COL_COUNT","Section count exceeds implementation limits.");return r;
  }
  if((flags&kColFlagFaceGroups)!=0u){
@@ -318,14 +326,20 @@ ColReadResult read_col_buffer(const std::uint8_t* d,std::size_t n) {
         "COL face groups are recognized but not decoded by this codec revision.");
   r.diagnostics.status=ValidationStatus::Unsupported;return r;
  }
- if((flags&~(kColFlagNotEmpty|kColFlagFaceGroups|kColFlagShadowMesh))!=0u){
+ if((flags&~(kColFlagUsesDisks|kColFlagNotEmpty|kColFlagFaceGroups|kColFlagShadowMesh))!=0u){
   error(r.diagnostics,"ERR_COL_FLAGS","COL header contains unsupported flag bits.");return r;
  }
- if(reserved_offset!=0u){
-  error(r.diagnostics,"ERR_COL_RESERVED_OFFSET","Reserved COL section offset must be zero.");return r;
+ if(header_alignment!=0u){
+  error(r.diagnostics,"ERR_COL_HEADER_PADDING","COL header alignment byte must be zero.");return r;
  }
- if(lo!=0u){
+ if(line_count!=0u||lo!=0u){
   error(r.diagnostics,"ERR_COL_LINES_UNSUPPORTED","Non-empty line section is not supported by this milestone.");
+  r.diagnostics.status=ValidationStatus::Unsupported;return r;
+ }
+ if(planes_offset!=0u){
+  error(r.diagnostics,"ERR_COL_PLANES_UNSUPPORTED",
+        "COL triangle-plane offset is non-zero but triangle-plane records are not supported by this codec revision.",
+        ErrorSeverity::Warning);
   r.diagnostics.status=ValidationStatus::Unsupported;return r;
  }
  if(!v3&&(flags&kColFlagShadowMesh)!=0u){
