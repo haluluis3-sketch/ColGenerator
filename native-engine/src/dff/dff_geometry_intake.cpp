@@ -153,7 +153,9 @@ DffGeometryIntakeResult intake_dff_geometry(
         if (triangles.empty() || bindings.size() != triangles.size()) {
             return fail("Geometry triangle topology and material bindings are incomplete.");
         }
-        if (canonical.vertices.size() > kMaxSourceVertices - data.vertex_count ||
+        if (data.vertex_count > kMaxSourceVertices ||
+            triangles.size() > kMaxSourceTriangles ||
+            canonical.vertices.size() > kMaxSourceVertices - data.vertex_count ||
             canonical.triangles.size() > kMaxSourceTriangles - triangles.size() ||
             canonical.vertices.size() > std::numeric_limits<std::uint32_t>::max() - data.vertex_count ||
             canonical.triangles.size() > std::numeric_limits<std::uint32_t>::max() - triangles.size() ||
