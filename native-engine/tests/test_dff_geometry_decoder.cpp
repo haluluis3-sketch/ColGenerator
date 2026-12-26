@@ -1,0 +1,182 @@
+#include "colgen/dff/dff_chunk_parser.hpp"
+
+#include <bit>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+namespace {
+
+void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
+    out.push_back(static_cast<std::uint8_t>(value & 0xffU));
+    out.push_back(static_cast<std::uint8_t>((value >> 8U) & 0xffU));
+}
+
+void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+    out.push_back(static_cast<std::uint8_t>(value & 0xffU));
+    out.push_back(static_cast<std::uint8_t>((value >> 8U) & 0xffU));
+    out.push_back(static_cast<std::uint8_t>((value >> 16U) & 0xffU));
+    out.push_back(static_cast<std::uint8_t>((value >> 24U) & 0xffU));
+}
+
+void append_f32(std::vector<std::uint8_t>& out, float value) {
+    append_u32(out, std::bit_cast<std::uint32_t>(value));
+}
+
+std::vector<std::uint8_t> chunk(std::uint32_t type, const std::vector<std::uint8_t>& payload) {
+    std::vector<std::uint8_t> out;
+    append_u32(out, type);
+    append_u32(out, static_cast<std::uint32_t>(payload.size()));
+    append_u32(out, 0x1803ffffU);
+    out.insert(out.end(), payload.begin(), payload.end());
+    return out;
+}
+
+void append(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& value) {
+    out.insert(out.end(), value.begin(), value.end());
+}
+
+std::vector<std::uint8_t> make_geometry_struct() {
+    std::vector<std::uint8_t> payload;
+    append_u16(payload, 0U);  // Geometry flags
+    payload.push_back(0U);    // UV set count
+    payload.push_back(0U);    // Non-native geometry
+    append_u32(payload, 1U);  // Triangle count
+    append_u32(payload, 3U);  // Vertex count
+    append_u32(payload, 1U);  // Morph target count
+
+    // RenderWare triangle order: vertex2, vertex1, material, vertex3.
+    append_u16(payload, 1U);
+    append_u16(payload, 0U);
+    append_u16(payload, 0U);
+    append_u16(payload, 2U);
+
+    // Morph target bounding sphere, positions/normals flags.
+    append_f32(payload, 0.0F);
+    append_f32(payload, 0.0F);
+    append_f32(payload, 0.0F);
+    append_f32(payload, 1.0F);
+    append_u32(payload, 1U);
+    append_u32(payload, 1U);
+
+    const float positions[] = {0,0,0, 1,0,0, 0,1,0};
+    const float normals[] = {0,0,1, 0,0,1, 0,0,1};
+    for (float value : positions) append_f32(payload, value);
+    for (float value : normals) append_f32(payload, value);
+    return payload;
+}
+
+std::vector<std::uint8_t> make_bin_mesh(std::uint32_t face_type = 0U) {
+    std::vector<std::uint8_t> payload;
+    append_u32(payload, face_type);
+    append_u32(payload, 1U);  // Split count
+    append_u32(payload, 3U);  // Total index count
+    append_u32(payload, 3U);  // Indices in split
+    append_u32(payload, 0U);  // Material index
+    append_u32(payload, 0U);
+    append_u32(payload, 1U);
+    append_u32(payload, 2U);
+    return payload;
+}
+
+std::vector<std::uint8_t> make_dff(std::uint32_t face_type = 0U) {
+    std::vector<std::uint8_t> geometry_payload;
+    append(geometry_payload, chunk(1U, make_geometry_struct()));
+    append(geometry_payload, chunk(3U, chunk(0x50EU, make_bin_mesh(face_type))));
+    const auto geometry = chunk(15U, geometry_payload);
+    return chunk(16U, geometry);
+}
+
+bool expect(bool condition, const char* message) {
+    if (!condition) std::cerr << "FAIL: " << message << '\n';
+    return condition;
+}
+
+const colgen::dff::Chunk* find_geometry(const colgen::dff::ParseResult& parsed) {
+    if (parsed.roots.empty()) return nullptr;
+    for (const auto& child : parsed.roots.front().children) {
+        if (child.type == 15U) return &child;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+int main() {
+    bool ok = true;
+    const auto dff = make_dff();
+    const auto parsed = colgen::dff::parse_dff_chunks(dff);
+    ok &= expect(parsed.ok(), "geometry fixture chunk tree should parse");
+    const auto* geometry_chunk = find_geometry(parsed);
+    ok &= expect(geometry_chunk != nullptr, "geometry chunk should be present");
+
+    if (geometry_chunk != nullptr) {
+        const auto decoded = colgen::dff::decode_geometry(*geometry_chunk, dff);
+        ok &= expect(decoded.ok(), "non-native Geometry STRUCT and BinMesh should decode");
+        if (decoded.ok()) {
+            const auto& geometry = decoded.geometry;
+            ok &= expect(geometry.vertex_count == 3U, "vertex count should be decoded");
+            ok &= expect(geometry.triangle_count == 1U, "triangle count should be decoded");
+            ok &= expect(geometry.morph_targets.size() == 1U, "one morph target should be decoded");
+            ok &= expect(geometry.morph_targets[0].positions_xyz.size() == 9U,
+                         "XYZ positions should contain three vertices");
+            ok &= expect(geometry.morph_targets[0].normals_xyz.size() == 9U,
+                         "XYZ normals should contain three vertices");
+            ok &= expect(geometry.struct_triangles.size() == 1U,
+                         "STRUCT triangle should be decoded");
+            ok &= expect(geometry.struct_triangles[0].indices[0] == 0U &&
+                         geometry.struct_triangles[0].indices[1] == 1U &&
+                         geometry.struct_triangles[0].indices[2] == 2U,
+                         "STRUCT triangle order should be normalized");
+            ok &= expect(geometry.has_bin_mesh && geometry.bin_mesh_indices_present,
+                         "BinMesh plugin and indices should be decoded");
+            ok &= expect(geometry.bin_mesh_splits.size() == 1U &&
+                         geometry.bin_mesh_splits[0].material_index == 0U,
+                         "BinMesh split material should be retained");
+            ok &= expect(geometry.bin_mesh_triangles.size() == 1U &&
+                         geometry.bin_mesh_triangles[0].indices[2] == 2U,
+                         "BinMesh triangle indices should be decoded");
+        }
+    }
+
+    const auto strip_dff = make_dff(1U);
+    const auto strip_parsed = colgen::dff::parse_dff_chunks(strip_dff);
+    const auto* strip_chunk = find_geometry(strip_parsed);
+    if (strip_chunk != nullptr) {
+        const auto strip_decoded = colgen::dff::decode_geometry(*strip_chunk, strip_dff);
+        ok &= expect(strip_decoded.ok(), "three-index triangle strip should decode");
+        ok &= expect(strip_decoded.geometry.bin_mesh_triangles.size() == 1U,
+                     "three-index strip should produce one triangle");
+    } else {
+        ok &= expect(false, "strip geometry chunk should be present");
+    }
+
+    colgen::dff::GeometryLimits tiny_limits;
+    tiny_limits.max_vertices = 2U;
+    const auto limited = parsed.ok() && geometry_chunk != nullptr
+        ? colgen::dff::decode_geometry(*geometry_chunk, dff, tiny_limits)
+        : colgen::dff::GeometryResult{};
+    ok &= expect(limited.error == colgen::dff::ParseError::GeometryLimitExceeded,
+                 "geometry vertex limit should be enforced");
+
+    auto malformed_bin_mesh_payload = make_bin_mesh();
+    malformed_bin_mesh_payload[12] = 9U;  // First index is outside vertexCount.
+    std::vector<std::uint8_t> malformed_geometry_payload;
+    append(malformed_geometry_payload, chunk(1U, make_geometry_struct()));
+    append(malformed_geometry_payload, chunk(3U, chunk(0x50EU, malformed_bin_mesh_payload)));
+    const auto malformed_dff = chunk(16U, chunk(15U, malformed_geometry_payload));
+    const auto malformed_parsed = colgen::dff::parse_dff_chunks(malformed_dff);
+    const auto* malformed_chunk = find_geometry(malformed_parsed);
+    if (malformed_chunk != nullptr) {
+        const auto malformed = colgen::dff::decode_geometry(*malformed_chunk, malformed_dff);
+        ok &= expect(malformed.error == colgen::dff::ParseError::BinMeshIndexOutOfRange,
+                     "out-of-range BinMesh index should be rejected");
+    } else {
+        ok &= expect(false, "malformed fixture geometry chunk should be present");
+    }
+
+    if (!ok) return EXIT_FAILURE;
+    std::cout << "DFF geometry and BinMesh decoder tests passed\n";
+    return EXIT_SUCCESS;
+}
