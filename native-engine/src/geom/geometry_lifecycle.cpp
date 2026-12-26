@@ -601,17 +601,17 @@ std::optional<CollisionGeometry> make_collision_geometry(
         return std::nullopt;
     }
 
-    CollisionGeometry collision{};
-    collision.geometry = working.geometry;
-    collision.source_id = working.source_id;
-    collision.working_revision_id = working.revision_id;
-    collision.content_fingerprint = working.content_fingerprint;
-    collision.validation_status = validation_status;
-    collision.validation_level = validation_level;
-    collision.coordinate_space = working.coordinate_space;
-    collision.transform_state = working.transform_state;
-    collision.operation_history = working.operation_history;
-    return collision;
+    return CollisionGeometry{
+        working.geometry,
+        working.source_id,
+        working.revision_id,
+        working.content_fingerprint,
+        validation_status,
+        validation_level,
+        working.coordinate_space,
+        working.transform_state,
+        working.operation_history
+    };
 }
 
 }  // namespace colgen::geometry
