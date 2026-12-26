@@ -172,13 +172,23 @@ ShapeMetrics measure_component(const CanonicalGeometry& g,
     const double max_dim = std::max({m.dx, m.dy, m.dz});
     if (min_dim > kGeometryEpsilon) m.aspect_ratio = max_dim / min_dim;
 
+    // Tetrahedral volume is translation-invariant for a closed shell. Use
+    // a component-local reference point instead of world origin to reduce
+    // cancellation when a model is positioned far from (0,0,0).
+    const Vec3d volume_reference{
+        (component.bounds.min.x + component.bounds.max.x) * 0.5,
+        (component.bounds.min.y + component.bounds.max.y) * 0.5,
+        (component.bounds.min.z + component.bounds.max.z) * 0.5
+    };
     double signed_volume_x6 = 0.0;
     for (const auto ti : component.triangles) {
         const auto& t = g.triangles[ti];
         const auto& a = g.vertices[t.i0];
         const auto& b = g.vertices[t.i1];
         const auto& c = g.vertices[t.i2];
-        signed_volume_x6 += dot(a, cross(b, c));
+        signed_volume_x6 += dot(
+            subtract(a, volume_reference),
+            cross(subtract(b, volume_reference), subtract(c, volume_reference)));
         m.area += 0.5 * length(cross(subtract(b, a), subtract(c, a)));
     }
     m.closed = closed_consistently_oriented(g, component);
