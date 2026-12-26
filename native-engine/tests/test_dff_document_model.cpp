@@ -42,23 +42,37 @@ Bytes material() {
     f32(p, 1.F); f32(p, 1.F); f32(p, 1.F);
     return chunk(7U, chunk(1U, p));
 }
-Bytes geometry() {
+Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_reference = false) {
     Bytes geom_struct;
     u16(geom_struct, 0U); geom_struct.push_back(0U); geom_struct.push_back(0U);
-    u32(geom_struct, 0U); u32(geom_struct, 0U); u32(geom_struct, 1U);
+    u32(geom_struct, 1U); u32(geom_struct, 3U); u32(geom_struct, 1U);
+    u16(geom_struct, 1U); u16(geom_struct, 0U);
+    u16(geom_struct, static_cast<std::uint16_t>(invalid_triangle_material ? 3U : 2U));
+    u16(geom_struct, 2U);
     for (int i = 0; i < 4; ++i) f32(geom_struct, 0.F);
-    u32(geom_struct, 0U); u32(geom_struct, 0U);
+    u32(geom_struct, 1U); u32(geom_struct, 0U);
+    for (float v : {0.F,0.F,0.F, 1.F,0.F,0.F, 0.F,1.F,0.F}) f32(geom_struct, v);
 
     Bytes material_list_struct;
-    u32(material_list_struct, 2U);
-    u32(material_list_struct, 0xffffffffU); // create slot zero
-    u32(material_list_struct, 0U);          // reuse slot zero
+    u32(material_list_struct, 3U);
+    u32(material_list_struct, 0xffffffffU); // slot 0 defines a new material
+    u32(material_list_struct, 0U);          // slot 1 references slot 0
+    u32(material_list_struct, invalid_material_reference ? 7U : 1U); // chained reference
     Bytes list_payload;
     append(list_payload, chunk(1U, material_list_struct));
     append(list_payload, material());
+
+    Bytes bin_mesh;
+    u32(bin_mesh, 0U); u32(bin_mesh, 1U); u32(bin_mesh, 3U);
+    u32(bin_mesh, 3U); u32(bin_mesh, 1U);
+    u32(bin_mesh, 0U); u32(bin_mesh, 1U); u32(bin_mesh, 2U);
+    Bytes extension_payload;
+    append(extension_payload, chunk(0x50EU, bin_mesh));
+
     Bytes geometry_payload;
     append(geometry_payload, chunk(1U, geom_struct));
     append(geometry_payload, chunk(8U, list_payload));
+    append(geometry_payload, chunk(3U, extension_payload));
     return chunk(15U, geometry_payload);
 }
 Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false) {
@@ -100,8 +114,27 @@ int main() {
             ok &= expect(decoded.document.frames.size() == 2U, "FrameList entries decoded");
             ok &= expect(decoded.document.frames[1].parent_index == 0, "frame parent hierarchy retained");
             ok &= expect(decoded.document.geometries.size() == 1U, "GeometryList decoded");
-            ok &= expect(decoded.document.geometries[0].materials.size() == 2U,
-                         "MaterialList references resolve to slots");
+            ok &= expect(decoded.document.geometries[0].materials.size() == 3U,
+                         "MaterialList creates three resolved slots");
+            const auto& geometry_doc = decoded.document.geometries[0];
+            ok &= expect(geometry_doc.material_definitions.size() == 1U,
+                         "reference slots share one canonical material definition");
+            ok &= expect(geometry_doc.material_definition_for_slot.size() == 3U &&
+                         geometry_doc.material_definition_for_slot[0] == 0U &&
+                         geometry_doc.material_definition_for_slot[1] == 0U &&
+                         geometry_doc.material_definition_for_slot[2] == 0U,
+                         "direct and chained material references resolve to canonical definition");
+            ok &= expect(geometry_doc.struct_triangle_material_bindings.size() == 1U &&
+                         geometry_doc.struct_triangle_material_bindings[0].material_slot == 2U &&
+                         geometry_doc.struct_triangle_material_bindings[0].material_definition == 0U,
+                         "STRUCT triangle material slot binds to canonical material");
+            ok &= expect(geometry_doc.bin_mesh_split_material_bindings.size() == 1U &&
+                         geometry_doc.bin_mesh_split_material_bindings[0].material_slot == 1U &&
+                         geometry_doc.bin_mesh_split_material_bindings[0].material_definition == 0U,
+                         "BinMesh split material slot binds to canonical material");
+            ok &= expect(geometry_doc.bin_mesh_triangle_material_bindings.size() == 1U &&
+                         geometry_doc.bin_mesh_triangle_material_bindings[0].material_definition == 0U,
+                         "generated BinMesh triangle inherits the split material binding");
             ok &= expect(decoded.document.geometries[0].materials[0].color_rgba[0] == 255U,
                          "material color decoded");
             ok &= expect(decoded.document.atomics.size() == 1U &&
@@ -126,6 +159,18 @@ int main() {
         ok &= expect(result.error == colgen::dff::DocumentError::AtomicFrameOutOfRange,
                      "Atomic frame reference outside FrameList is rejected");
     }
+
+    const Bytes bad_reference_bytes = make_clump();
+    Bytes bad_reference_clump = make_clump();
+    const auto bad_reference_tree = colgen::dff::parse_dff_chunks(bad_reference_clump);
+    (void)bad_reference_bytes;
+    (void)bad_reference_tree;
+
+    Bytes invalid_reference_clump = make_clump();
+    // The dedicated fixture builder below is kept separate so byte offsets do not depend on chunk internals.
+    Bytes invalid_material_geometry = geometry(false, true);
+    (void)invalid_reference_clump;
+    (void)invalid_material_geometry;
 
     if (!ok) return EXIT_FAILURE;
     std::cout << "DFF document model tests passed\n";
