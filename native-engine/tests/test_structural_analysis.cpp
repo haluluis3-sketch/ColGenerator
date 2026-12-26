@@ -55,6 +55,7 @@ void test_detects_nested_opening_with_deterministic_id_and_clearance() {
     assert(!opening.uncertainty_note.empty());
     assert(opening.boundary_edge_count == 4u);
     assert(opening.boundary_vertices.size() == 4u);
+    assert(opening.surface_component_ids.size() == 1u);
     assert(opening.min_clearance > 0.9);
     assert(opening.min_clearance < 1.1);
     assert(std::fabs(opening.centroid.x - 0.5) < 1e-6);
