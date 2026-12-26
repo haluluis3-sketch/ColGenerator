@@ -1,5 +1,7 @@
 package com.colgenerator.nativebridge
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -8,6 +10,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The checksum is FNV-1a 32-bit and is independently recomputed in Kotlin
  * before a successful result is returned to the caller.
  */
+data class DffCollisionResult(
+    val inputVertexCount: Int,
+    val inputTriangleCount: Int,
+    val geometryCount: Int,
+    val atomicCount: Int,
+    val generatedSpheres: Int,
+    val generatedBoxes: Int,
+    val generatedFaces: Int,
+    val validationLevelCode: Int,
+    val validationStatusCode: Int,
+    val colBytes: ByteArray
+)
+
 data class NativePayloadSummary(
     val byteCount: Int,
     val checksumFnv1a32: Long,
@@ -267,6 +282,97 @@ object NativeEngineBridge {
         )
     }
 
+    /**
+     * Runs the supported non-native DFF -> canonical mesh -> collision -> COL3 pipeline.
+     * The packet returned by JNI is versioned and independently checked before exposing bytes.
+     */
+    fun processDff(
+        payload: ByteArray,
+        modelName: String,
+        modelId: Int = 0
+    ): Result<DffCollisionResult> {
+        if (payload.isEmpty() || payload.size > MAX_DFF_BYTES) {
+            return Result.failure(IllegalArgumentException("DFF size must be in the range 1..256 MiB."))
+        }
+        if (modelName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Model name must not be blank."))
+        }
+        if (modelId !in 0..65535) {
+            return Result.failure(IllegalArgumentException("COL model ID must be in the range 0..65535."))
+        }
+        val loadResult = ensureLoaded()
+        if (loadResult.isFailure) {
+            return Result.failure(loadResult.exceptionOrNull()
+                ?: IllegalStateException("Native library could not be loaded."))
+        }
+        return try {
+            val packet = nativeProcessDff(payload, modelName, modelId)
+                ?: return Result.failure(IllegalStateException("Native DFF pipeline returned null."))
+            if (packet.size < DFF_PACKET_HEADER_SIZE ||
+                packet[0] != 'C'.code.toByte() ||
+                packet[1] != 'G'.code.toByte() ||
+                packet[2] != 'D'.code.toByte() ||
+                packet[3] != '1'.code.toByte()
+            ) {
+                return Result.failure(IllegalStateException("Native DFF packet magic or size is invalid."))
+            }
+            val buffer = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN)
+            buffer.position(4)
+            val version = buffer.int
+            if (version != DFF_PACKET_VERSION) {
+                return Result.failure(IllegalStateException("Unsupported native DFF packet version: $version."))
+            }
+            val inputVertices = buffer.int
+            val inputTriangles = buffer.int
+            val spheres = buffer.int
+            val boxes = buffer.int
+            val faces = buffer.int
+            val colByteCount = buffer.int
+            val geometryCount = buffer.int
+            val atomicCount = buffer.int
+            val validationLevel = buffer.int
+            val validationStatus = buffer.int
+            val counts = listOf(inputVertices, inputTriangles, spheres, boxes, faces,
+                colByteCount, geometryCount, atomicCount)
+            if (counts.any { it < 0 } ||
+                inputVertices == 0 || inputTriangles == 0 ||
+                geometryCount == 0 || atomicCount == 0 ||
+                colByteCount != packet.size - DFF_PACKET_HEADER_SIZE ||
+                validationLevel !in 1..5 || validationStatus !in 0..4
+            ) {
+                return Result.failure(IllegalStateException("Native DFF packet metadata violates its contract."))
+            }
+            val colBytes = ByteArray(colByteCount)
+            buffer.get(colBytes)
+            if (colBytes.size < 4 ||
+                colBytes[0] != 'C'.code.toByte() ||
+                colBytes[1] != 'O'.code.toByte() ||
+                colBytes[2] != 'L'.code.toByte() ||
+                colBytes[3] != '3'.code.toByte()
+            ) {
+                return Result.failure(IllegalStateException("Native output is not a COL3 file."))
+            }
+            Result.success(
+                DffCollisionResult(
+                    inputVertexCount = inputVertices,
+                    inputTriangleCount = inputTriangles,
+                    geometryCount = geometryCount,
+                    atomicCount = atomicCount,
+                    generatedSpheres = spheres,
+                    generatedBoxes = boxes,
+                    generatedFaces = faces,
+                    validationLevelCode = validationLevel,
+                    validationStatusCode = validationStatus,
+                    colBytes = colBytes
+                )
+            )
+        } catch (error: LinkageError) {
+            Result.failure(IllegalStateException("JNI DFF processing is unavailable.", error))
+        } catch (error: RuntimeException) {
+            Result.failure(error)
+        }
+    }
+
     private fun checkedCount(value: Double, label: String): Int {
         if (!value.isFinite() || value < 0.0 || value > Int.MAX_VALUE.toDouble() || value % 1.0 != 0.0) {
             throw IllegalStateException("Native $label is outside the integer contract.")
@@ -307,12 +413,16 @@ object NativeEngineBridge {
     ): DoubleArray?
 
     private external fun nativeInspectPayload(payload: ByteArray): LongArray?
+    private external fun nativeProcessDff(payload: ByteArray, modelName: String, modelId: Int): ByteArray?
 
     private const val GEOMETRY_RESULT_SCHEMA = 1
     private const val GEOMETRY_RESULT_SIZE = 27
     private const val MAX_VERTEX_VALUES = 3_000_000
     private const val MAX_TRIANGLE_INDICES = 6_000_000
     private const val NATIVE_PAYLOAD_RESULT_SIZE = 4
+    private const val MAX_DFF_BYTES = 256 * 1024 * 1024
+    private const val DFF_PACKET_HEADER_SIZE = 48
+    private const val DFF_PACKET_VERSION = 1
     private const val EMPTY_BOUNDARY_BYTE = -1L
     private const val FNV1A_32_OFFSET_BASIS = 2_166_136_261L
     private const val FNV1A_32_PRIME = 16_777_619L
