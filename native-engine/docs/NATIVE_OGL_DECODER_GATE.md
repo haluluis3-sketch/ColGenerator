@@ -20,7 +20,7 @@ A second implementation family exists in DragonFF's `native_wdgl.py`; it must no
 
 ## Candidate rwparser OGL payload layout
 
-The inspected `readOglNativeData` implementation indicates this candidate layout inside the Native Data PLG payload:
+The inspected `readOglNativeData` implementation indicates this candidate layout inside the Native Data PLG payload. Important dispatch caveat: in this rwparser revision, the Native Data PLG branch first checks whether the payload begins with a nested STRUCT chunk carrying the expected build signature; recognized PS2/Xbox platform values use their own paths, while the fallback calls the OGL reader. Although the header declares OGL platform value `2`, this fallback does not itself prove an explicit OGL platform marker. The fixture must therefore prove the dispatch signature rather than treating every non-PS2/Xbox payload as OGL.
 
 1. A little-endian `uint32` attribute count (`nattribs`).
 2. `nattribs` descriptors, each containing six 32-bit fields in this order:
