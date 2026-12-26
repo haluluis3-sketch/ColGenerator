@@ -155,7 +155,6 @@ constexpr std::uint32_t kChunkExtension = 3U;
 constexpr std::uint32_t kChunkBinMesh = 0x50EU;
 constexpr std::uint16_t kFlagTextured = 0x04U;
 constexpr std::uint16_t kFlagPrelit = 0x08U;
-constexpr std::uint16_t kFlagNormals = 0x10U;
 constexpr std::uint16_t kFlagTextured2 = 0x80U;
 constexpr std::size_t kGeometryUvCapacity = 8U;
 
@@ -281,8 +280,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
 
     if (geometry.vertex_count > limits.max_vertices ||
         geometry.triangle_count > limits.max_triangles ||
-        morph_target_count == 0U || morph_target_count > limits.max_morph_targets ||
-        geometry.uv_set_count > limits.max_uv_sets) {
+        morph_target_count == 0U || morph_target_count > limits.max_morph_targets) {
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
                                "GEOMETRY vertex, triangle, morph-target, or UV-set count exceeds limits.");
     }
@@ -299,7 +297,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
         geometry.uv_set_count = 0U;
     }
     if (geometry.uv_set_count > limits.max_uv_sets ||
-        (has_multiple_uv_sets && declared_uv_sets == 0U)) {
+        (has_multiple_uv_sets && !has_single_uv_set && declared_uv_sets == 0U)) {
         return geometry_failure(ParseError::GeometryLimitExceeded, structure->header_offset,
                                "GEOMETRY UV-set count is invalid or exceeds configured limits.");
     }
