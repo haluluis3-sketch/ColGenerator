@@ -8,6 +8,7 @@
 #include "colgen/col_codec.hpp"
 #include "colgen/structural_analysis.hpp"
 #include "colgen/status_and_error.hpp"
+#include "colgen/surface_classification.hpp"
 #include "colgen/types.hpp"
 
 namespace colgen::col_geom {
@@ -22,7 +23,7 @@ struct BasicCollisionConfig {
     double sphere_aspect_ratio_max = 1.25;
     double max_quantization_error_eq = 0.02;
     bool allow_experimental_col4 = false;
-    std::uint8_t default_surface_material = 0;
+    SurfaceClassificationConfig surface_classification{};
 };
 
 struct BasicCollisionResult {
