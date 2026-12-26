@@ -26,7 +26,7 @@ public final class NativeEngineBridge {
     public static void main(String[] args) throws Exception {
         NativeEngineBridge bridge = new NativeEngineBridge();
 
-        require("colgen-contract-v0.1.0".equals(bridge.nativeGetContractVersion()),
+        require("colgen-contract-v0.2.0".equals(bridge.nativeGetContractVersion()),
                 "contract version mismatch");
         require(bridge.nativeProbeCanonicalContract("arm64-host-fixture"),
                 "valid model name was rejected");
