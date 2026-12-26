@@ -35,9 +35,26 @@ Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
         for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
     }
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
-    u32(ms,0x77U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
+    u32(ms,0x77U); u32(ms,1U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
+
+    const auto make_rw_string = [](const std::string& value) {
+        Bytes payload(value.begin(), value.end());
+        payload.push_back(0U);
+        while (payload.size() % 4U != 0U) payload.push_back(0U);
+        return payload;
+    };
+    Bytes texture_struct; u32(texture_struct,0x00000000U);
+    Bytes texture_payload;
+    append(texture_payload,chunk(1U,texture_struct));
+    append(texture_payload,chunk(2U,make_rw_string("concrete_wall")));
+    append(texture_payload,chunk(2U,make_rw_string("concrete_wall_mask")));
+    append(texture_payload,chunk(3U,{}));
+    Bytes material_payload;
+    append(material_payload,chunk(1U,ms));
+    append(material_payload,chunk(6U,texture_payload));
+
     Bytes mls; u32(mls,2U); u32(mls,0xffffffffU); u32(mls,0U);
-    Bytes mlp; append(mlp,chunk(1U,mls)); append(mlp,chunk(7U,chunk(1U,ms)));
+    Bytes mlp; append(mlp,chunk(1U,mls)); append(mlp,chunk(7U,material_payload));
     Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,1U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
     Bytes ext; append(ext,chunk(0x50eU,bm));
     const Bytes breakable_payload{0x10U,0x20U,0x30U,0x40U};
@@ -196,6 +213,8 @@ int main() {
         ok &= expect(g.materials.size() == 2U &&
             g.materials[0].renderware_flags == decoded.document.geometries[0].material_definitions[0].flags &&
             g.materials[0].source_reserved == 0x77U &&
+            g.materials[0].texture_name == "concrete_wall" &&
+            decoded.document.geometries[0].material_definitions[0].texture_name == "concrete_wall" &&
             g.materials[0].color_rgba == decoded.document.geometries[0].material_definitions[0].color_rgba &&
             g.materials[0].ambient == decoded.document.geometries[0].material_definitions[0].ambient &&
             g.geometries[0].material_slot_count == 2U &&
