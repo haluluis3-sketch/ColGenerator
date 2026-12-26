@@ -39,12 +39,18 @@ void append(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& val
 
 std::vector<std::uint8_t> make_geometry_struct() {
     std::vector<std::uint8_t> payload;
-    append_u16(payload, 0U);  // Geometry flags
+    append_u16(payload, 0x1cU);  // TEXTURED | PRELIT | NORMALS
     payload.push_back(0U);    // UV set count
     payload.push_back(0U);    // Non-native geometry
     append_u32(payload, 1U);  // Triangle count
     append_u32(payload, 3U);  // Vertex count
     append_u32(payload, 1U);  // Morph target count
+
+    // Four-byte RGBA prelight color per vertex.
+    for (std::uint8_t i = 0; i < 12U; ++i) payload.push_back(i);
+    // One UV pair per vertex (TEXTURED flag implies one set).
+    const float uvs[] = {0,0, 1,0, 0,1};
+    for (float value : uvs) append_f32(payload, value);
 
     // RenderWare triangle order: vertex2, vertex1, material, vertex3.
     append_u16(payload, 1U);
@@ -77,6 +83,24 @@ std::vector<std::uint8_t> make_bin_mesh(std::uint32_t face_type = 0U) {
     append_u32(payload, 0U);
     append_u32(payload, 1U);
     append_u32(payload, 2U);
+    return payload;
+}
+
+std::vector<std::uint8_t> make_multi_split_bin_mesh() {
+    std::vector<std::uint8_t> payload;
+    append_u32(payload, 0U);  // Triangle list
+    append_u32(payload, 2U);  // Two splits
+    append_u32(payload, 6U);  // Six total indices
+    append_u32(payload, 3U);
+    append_u32(payload, 4U);  // First split material
+    append_u32(payload, 0U);
+    append_u32(payload, 1U);
+    append_u32(payload, 2U);
+    append_u32(payload, 3U);
+    append_u32(payload, 7U);  // Second split material
+    append_u32(payload, 0U);
+    append_u32(payload, 2U);
+    append_u32(payload, 1U);
     return payload;
 }
 
@@ -150,6 +174,27 @@ int main() {
                      "three-index strip should produce one triangle");
     } else {
         ok &= expect(false, "strip geometry chunk should be present");
+    }
+
+
+    std::vector<std::uint8_t> multi_geometry_payload;
+    append(multi_geometry_payload, chunk(1U, make_geometry_struct()));
+    append(multi_geometry_payload, chunk(3U, chunk(0x50EU, make_multi_split_bin_mesh())));
+    const auto multi_dff = chunk(16U, chunk(15U, multi_geometry_payload));
+    const auto multi_parsed = colgen::dff::parse_dff_chunks(multi_dff);
+    const auto* multi_chunk = find_geometry(multi_parsed);
+    if (multi_chunk != nullptr) {
+        const auto multi_decoded = colgen::dff::decode_geometry(*multi_chunk, multi_dff);
+        ok &= expect(multi_decoded.ok(), "multi-split BinMesh should decode");
+        ok &= expect(multi_decoded.geometry.bin_mesh_splits.size() == 2U,
+                     "two BinMesh splits should remain separate");
+        ok &= expect(multi_decoded.geometry.bin_mesh_splits[0].material_index == 4U &&
+                     multi_decoded.geometry.bin_mesh_splits[1].material_index == 7U,
+                     "each split should retain its own material index");
+        ok &= expect(multi_decoded.geometry.bin_mesh_triangles.size() == 2U,
+                     "each triangle-list split should produce a triangle");
+    } else {
+        ok &= expect(false, "multi-split geometry chunk should be present");
     }
 
     colgen::dff::GeometryLimits tiny_limits;
