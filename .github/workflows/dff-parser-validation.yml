@@ -54,7 +54,7 @@ jobs:
           cmake --build build/dff-sanitizers --parallel 2
           --target colgen_dff_chunk_parser_tests
           colgen_dff_geometry_decoder_tests
-          colgen_dff_document_model_tests
+          colgen_dff_document_model_tests\n          colgen_dff_collision_pipeline_tests
 
       - name: Run DFF parser tests with ASan and UBSan
         env:
