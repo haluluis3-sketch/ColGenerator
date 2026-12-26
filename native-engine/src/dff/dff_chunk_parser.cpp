@@ -163,6 +163,7 @@ constexpr std::uint32_t kChunkNativeData = 0x510U;
 constexpr std::uint16_t kFlagTextured = 0x04U;
 constexpr std::uint16_t kFlagPrelit = 0x08U;
 constexpr std::uint16_t kFlagTextured2 = 0x80U;
+constexpr std::uint16_t kKnownGeometryFlags = 0x00FFU;
 constexpr std::size_t kGeometryUvCapacity = 8U;
 
 struct Cursor {
@@ -288,6 +289,10 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                "GEOMETRY native marker must be 0 or 1.");
     }
     geometry.native_geometry = native_flag != 0U;
+    if ((geometry.flags & static_cast<std::uint16_t>(~kKnownGeometryFlags)) != 0U) {
+        return geometry_failure(ParseError::InvalidGeometryStruct, structure->payload_offset,
+                               "GEOMETRY STRUCT contains reserved or unsupported geometry flag bits.");
+    }
 
     const Chunk* native_data_plugin = nullptr;
     for (const Chunk& child : geometry_chunk.children) {
