@@ -122,8 +122,10 @@ FaceQuantizationReport evaluate_face_quantization(
  const auto length=[](const Vec3d& v) {
   return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
  };
- for(const auto& face:faces) {
+ for(std::size_t face_index=0;face_index<faces.size();++face_index) {
+  const auto& face=faces[face_index];
   if(face.a>=vertices.size()||face.b>=vertices.size()||face.c>=vertices.size()) {
+   if(report.invalid_face_count==0u) report.first_invalid_face_index=face_index;
    ++report.invalid_face_count;
    continue;
   }
@@ -134,6 +136,7 @@ FaceQuantizationReport evaluate_face_quantization(
   if(!encode(a.x,ax)||!encode(a.y,ay)||!encode(a.z,az)||
      !encode(b.x,bx)||!encode(b.y,by)||!encode(b.z,bz)||
      !encode(c.x,cx)||!encode(c.y,cy)||!encode(c.z,cz)) {
+   if(report.invalid_face_count==0u) report.first_invalid_face_index=face_index;
    ++report.invalid_face_count;
    continue;
   }
@@ -145,10 +148,14 @@ FaceQuantizationReport evaluate_face_quantization(
   const double source_length=length(source_normal);
   const double quantized_length=length(quantized_normal);
   if(!std::isfinite(source_length)||source_length<=kDegenerateNormalLength) {
+   if(report.source_degenerate_face_count==0u)
+    report.first_source_degenerate_face_index=face_index;
    ++report.source_degenerate_face_count;
    continue;
   }
   if(!std::isfinite(quantized_length)||quantized_length<=kDegenerateNormalLength) {
+   if(report.quantized_degenerate_face_count==0u)
+    report.first_quantized_degenerate_face_index=face_index;
    ++report.quantized_degenerate_face_count;
    continue;
   }
@@ -158,7 +165,12 @@ FaceQuantizationReport evaluate_face_quantization(
   const double angle=std::acos(cosine)*kRadiansToDegrees;
   report.maximum_normal_deviation_degrees=
       std::max(report.maximum_normal_deviation_degrees,angle);
-  if(cosine<=0.0) ++report.flipped_face_count;
+  // A 90-degree deviation is severe, but not a winding flip. Only an
+  // opposite-facing quantized normal crosses the 90-degree boundary.
+  if(cosine<0.0) {
+   if(report.flipped_face_count==0u) report.first_flipped_face_index=face_index;
+   ++report.flipped_face_count;
+  }
  }
  report.minimum_quantized_area=std::isfinite(minimum_area)?minimum_area:0.0;
  report.topology_preserved=report.source_degenerate_face_count==0u&&
@@ -197,7 +209,17 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
       std::to_string(r.face_quantization.source_degenerate_face_count)+
       ", quantized-degenerate="+std::to_string(r.face_quantization.quantized_degenerate_face_count)+
       ", flipped="+std::to_string(r.face_quantization.flipped_face_count)+
-      ", invalid="+std::to_string(r.face_quantization.invalid_face_count)+").");
+      ", invalid="+std::to_string(r.face_quantization.invalid_face_count)+
+      ", first-source-degenerate="+
+          std::to_string(r.face_quantization.first_source_degenerate_face_index)+
+      ", first-quantized-degenerate="+
+          std::to_string(r.face_quantization.first_quantized_degenerate_face_index)+
+      ", first-flipped="+
+          std::to_string(r.face_quantization.first_flipped_face_index)+
+      ", first-invalid="+
+          std::to_string(r.face_quantization.first_invalid_face_index)+
+      ", max-normal-deviation-deg="+
+          std::to_string(r.face_quantization.maximum_normal_deviation_degrees)+").");
   r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;
  }
  if(c.target_format==ColTargetFormat::Col2&&(!m.shadow_vertices.empty()||!m.shadow_faces.empty())){error(r.diagnostics,"ERR_COL2_SHADOW","COL2 does not accept shadow mesh records.");return r;}
@@ -211,7 +233,13 @@ static ColWriteResult write_col_model_impl(const ColModel& m,const ColWriteConfi
        "Fixed-point COL shadow quantization collapses, flips, or receives invalid faces (quantized-degenerate="+
        std::to_string(r.shadow_face_quantization.quantized_degenerate_face_count)+
        ", flipped="+std::to_string(r.shadow_face_quantization.flipped_face_count)+
-       ", invalid="+std::to_string(r.shadow_face_quantization.invalid_face_count)+").");
+       ", invalid="+std::to_string(r.shadow_face_quantization.invalid_face_count)+
+       ", first-quantized-degenerate="+
+           std::to_string(r.shadow_face_quantization.first_quantized_degenerate_face_index)+
+       ", first-flipped="+
+           std::to_string(r.shadow_face_quantization.first_flipped_face_index)+
+       ", first-invalid="+
+           std::to_string(r.shadow_face_quantization.first_invalid_face_index)+").");
    r.diagnostics.level=ValidationLevel::L4_NumericalAccuracy;return r;
   }
  }
