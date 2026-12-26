@@ -351,7 +351,7 @@ DffGeometryIntakeResult intake_dff_geometry(
     }
     if (clump == nullptr) return fail("DFF intake found no CLUMP root.");
 
-    const DocumentResult decoded = decode_dff_document(
+    DocumentResult decoded = decode_dff_document(
         *clump, bytes, geometry_limits, document_limits);
     if (!decoded.ok()) {
         return fail(std::string("DFF document decoding failed: ") +
@@ -666,6 +666,16 @@ DffGeometryIntakeResult intake_dff_geometry(
         return fail("DFF intake projection parity check failed: SourceGeometry differs from decoded source data.");
     }
 
+    const std::uint32_t geometry_count =
+        static_cast<std::uint32_t>(decoded.document.geometries.size());
+    const std::uint32_t atomic_count =
+        static_cast<std::uint32_t>(decoded.document.atomics.size());
+    // SourceGeometry now owns the only collision-facing copy of Frame/Atomic
+    // identity. Release the full decoder payload before hashing/finalizing it.
+    std::vector<GeometryDocument>().swap(decoded.document.geometries);
+    std::vector<Frame>().swap(decoded.document.frames);
+    std::vector<Atomic>().swap(decoded.document.atomics);
+
     geometry::SourceDescriptor descriptor{};
     descriptor.source_name = source_name;
     descriptor.source_content_sha256 = geometry::compute_sha256_hex(bytes.data(), bytes.size());
@@ -677,10 +687,8 @@ DffGeometryIntakeResult intake_dff_geometry(
     DffGeometryIntakeResult result;
     result.ok = true;
     result.source = std::make_shared<const geometry::SourceGeometry>(source);
-    result.frames = decoded.document.frames;
-    result.atomics = decoded.document.atomics;
-    result.geometry_count = static_cast<std::uint32_t>(decoded.document.geometries.size());
-    result.atomic_count = static_cast<std::uint32_t>(decoded.document.atomics.size());
+    result.geometry_count = geometry_count;
+    result.atomic_count = atomic_count;
     return result;
 }
 
