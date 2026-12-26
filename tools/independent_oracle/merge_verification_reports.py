@@ -9,7 +9,7 @@ from typing import Any
 
 CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
 VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1":
+if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1" or VERIFICATION_CONTRACT.get("contract_version") != "1.0.0":
     raise RuntimeError("unsupported verification contract")
 REQUIRED_STAGES = tuple(VERIFICATION_CONTRACT["required_stages"])
 VALID_STATUSES = frozenset(VERIFICATION_CONTRACT["allowed_statuses"])
@@ -39,6 +39,9 @@ def main() -> int:
     android = json.loads(args.android.read_text(encoding="utf-8"))
     if host.get("schema") != VERIFICATION_CONTRACT["schema"] or android.get("schema") != VERIFICATION_CONTRACT["schema"]:
         raise SystemExit("unsupported verification report schema")
+    for label, report in (("host", host), ("android", android)):
+        if report.get("contract_version") != VERIFICATION_CONTRACT["contract_version"]:
+            raise SystemExit(f"{label} report has an unsupported or missing contract version")
     for label, report in (("host", host), ("android", android)):
         if not isinstance(report.get("fixture"), dict) or not isinstance(report.get("engine"), dict):
             raise SystemExit(f"{label} report is missing fixture or engine identity")

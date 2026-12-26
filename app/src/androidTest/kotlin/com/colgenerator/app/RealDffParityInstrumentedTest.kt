@@ -254,6 +254,7 @@ class RealDffParityInstrumentedTest {
     ) {
         val report = JSONObject()
             .put("schema", "colgen.verification.v1")
+            .put("contract_version", "1.0.0")
             .put(
                 "fixture",
                 JSONObject()

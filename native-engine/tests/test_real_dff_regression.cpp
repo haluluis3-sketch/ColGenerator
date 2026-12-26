@@ -55,6 +55,7 @@ void emit_report(const std::string& status, const std::string& message,
     std::ostringstream out;
     out << "{\n"
         << "  \"schema\": \"colgen.verification.v1\",\n"
+        << "  \"contract_version\": \"1.0.0\",\n"
         << "  \"fixture\": {\"id\": \"" << kFixtureId
         << "\", \"sha256\": \"" << source_sha
         << "\", \"byte_size\": " << byte_size << "},\n"

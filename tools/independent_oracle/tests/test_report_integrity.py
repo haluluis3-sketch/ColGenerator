@@ -99,6 +99,7 @@ class ReleaseGateTests(unittest.TestCase):
         self.output_path = self.root / "merged.json"
         base = {
             "schema": "colgen.verification.v1",
+            "contract_version": "1.0.0",
             "fixture": {"sha256": "a" * 64, "byte_size": 4},
             "engine": {"commit": "deadbeef"},
             "stages": {
@@ -249,6 +250,13 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(0, self.run_merge())
         result = json.loads(self.output_path.read_text(encoding="utf-8"))
         self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
+    def test_unknown_contract_version_is_rejected(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["contract_version"] = "999.0.0"
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        with self.assertRaises(SystemExit):
+            self.run_merge()
 
     def test_unknown_schema_is_rejected(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))

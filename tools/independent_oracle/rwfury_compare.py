@@ -24,7 +24,7 @@ RW_FURY_VERSION = "0.6.1"
 RW_FURY_SOURCE_REVISION = "24d7460bf3ff1f8171d45e086774aba596fd3bed"
 CONTRACT_PATH = Path(__file__).with_name("verification_contract.v1.json")
 VERIFICATION_CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1":
+if VERIFICATION_CONTRACT.get("schema") != "colgen.verification.v1" or VERIFICATION_CONTRACT.get("contract_version") != "1.0.0":
     raise RuntimeError("unsupported independent-oracle verification contract")
 REQUIRED_STAGES = tuple(VERIFICATION_CONTRACT["required_stages"])
 VALID_STATUSES = frozenset(VERIFICATION_CONTRACT["allowed_statuses"])
@@ -531,6 +531,8 @@ def main() -> int:
     report = json.loads(args.cpp_report.read_text(encoding="utf-8"))
     if report.get("schema") != VERIFICATION_CONTRACT["schema"]:
         raise SystemExit("unsupported C++ verification report schema")
+    if report.get("contract_version") != VERIFICATION_CONTRACT["contract_version"]:
+        raise SystemExit("unsupported or missing C++ verification contract version")
     try:
         from importlib.metadata import version as package_version
         installed_version = package_version("rwfury")
@@ -550,6 +552,7 @@ def main() -> int:
     execution_id = compute_execution_identity(
         VERIFICATION_CONTRACT["schema"], source_sha, col3_sha, cpp_commit
     )
+    report["contract_version"] = VERIFICATION_CONTRACT["contract_version"]
     report["execution_id"] = execution_id
     report["provenance"] = {
         "schema": VERIFICATION_CONTRACT["schema"],

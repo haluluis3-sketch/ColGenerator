@@ -19,5 +19,6 @@
     "BLOCKED",
     "NOT_RUN",
     "NOT_VERIFIED"
-  ]
+  ],
+  "contract_version": "1.0.0"
 }

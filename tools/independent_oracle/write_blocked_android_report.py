@@ -28,13 +28,14 @@ def main() -> int:
     else:
         host = {
             "schema": "colgen.verification.v1",
+            "contract_version": "1.0.0",
             "fixture": {"sha256": "", "byte_size": 0, "name": "unavailable"},
             "engine": {"commit": args.commit},
             "stages": {},
             "differences": [],
         }
-    if host.get("schema") != "colgen.verification.v1":
-        raise SystemExit("host report has an unsupported schema")
+    if host.get("schema") != "colgen.verification.v1" or host.get("contract_version") != "1.0.0":
+        raise SystemExit("host report has an unsupported schema or contract version")
 
     engine = dict(host.get("engine", {}))
     engine["commit"] = args.commit
@@ -49,6 +50,7 @@ def main() -> int:
     }
     report: dict[str, Any] = {
         "schema": "colgen.verification.v1",
+        "contract_version": "1.0.0",
         "fixture": dict(host.get("fixture", {})),
         "engine": engine,
         "stages": stages,
