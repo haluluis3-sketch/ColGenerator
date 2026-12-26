@@ -28,13 +28,19 @@ enum class DocumentError {
     AtomicCountMismatch,
     InvalidAtomic,
     AtomicFrameOutOfRange,
-    AtomicGeometryOutOfRange
+    AtomicGeometryOutOfRange,
+    InvalidClumpObjectSequence,
+    ClumpObjectFrameOutOfRange,
+    InvalidLight,
+    InvalidCamera
 };
 
 struct DocumentLimits {
     std::size_t max_frames = 1'000'000U;
     std::size_t max_geometries = 100'000U;
     std::size_t max_atomics = 1'000'000U;
+    std::size_t max_lights = 1'000'000U;
+    std::size_t max_cameras = 1'000'000U;
     std::size_t max_materials_per_geometry = 65'536U;
 };
 
@@ -85,6 +91,10 @@ struct DffDocument {
     std::vector<Frame> frames;
     std::vector<GeometryDocument> geometries;
     std::vector<Atomic> atomics;
+    // Frame attachments are retained for structural validation even though
+    // lights and cameras do not contribute collision geometry.
+    std::vector<std::uint32_t> light_frame_indices;
+    std::vector<std::uint32_t> camera_frame_indices;
 };
 
 struct DocumentResult {
