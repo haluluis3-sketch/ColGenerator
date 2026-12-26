@@ -202,7 +202,10 @@ DffCollisionPipelineResult generate_col_from_dff(
             source_ref.first_triangle > source_geometry.triangles.size() ||
             source_triangle_count > source_geometry.triangles.size() - source_ref.first_triangle ||
             source_ref.first_triangle > source_geometry.triangle_material_indices.size() ||
-            source_triangle_count > source_geometry.triangle_material_indices.size() - source_ref.first_triangle) {
+            source_triangle_count > source_geometry.triangle_material_indices.size() - source_ref.first_triangle ||
+            source_ref.first_triangle > source_geometry.triangle_material_local_definitions.size() ||
+            source_triangle_count > source_geometry.triangle_material_local_definitions.size() -
+                                        source_ref.first_triangle) {
             return failure("M1 GeometryRef range is outside immutable SourceGeometry arrays.");
         }
         if (source_triangle_count == 0U) {
@@ -231,9 +234,12 @@ DffCollisionPipelineResult generate_col_from_dff(
                 source.i2 < source_ref.first_vertex || source.i2 >= source_ref.first_vertex + source_vertex_count) {
                 return failure("M1 SourceGeometry triangle references a vertex outside its Geometry range.");
             }
-            const std::uint32_t material_definition =
+            const std::uint32_t source_material_identity =
                 source_geometry.triangle_material_indices[source_ref.first_triangle + triangle_index];
-            if (material_definition > 255U) {
+            const std::uint32_t material_definition =
+                source_geometry.triangle_material_local_definitions[source_ref.first_triangle + triangle_index];
+            if (source_material_identity >= source_geometry.materials.size() ||
+                material_definition > 255U) {
                 return failure("Material definition melebihi rentang surface byte COL (0–255).");
             }
             std::uint32_t i0 = vertex_base + (source.i0 - source_ref.first_vertex);
