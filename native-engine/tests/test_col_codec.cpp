@@ -100,19 +100,25 @@ void rejects_quantization_collapsed_faces() {
     m.bounds_max={1,1,1};
     m.bounds_center={0,0,0};
     m.bounds_radius=2;
-    m.vertices={{0,0,0},{0.001,0,0},{0,0.001,0}};
-    m.faces={{0,1,2,{1,0,0,0}}};
+    m.vertices={
+        {-0.5,-0.5,0},{0.5,-0.5,0},{0,0.5,0},
+        {0,0,0},{0.001,0,0},{0,0.001,0}
+    };
+    m.faces={{0,1,2,{1,0,0,0}},{3,4,5,{1,0,0,0}}};
 
     const auto face_report=col::evaluate_face_quantization(m.vertices,m.faces);
     assert(!face_report.topology_preserved);
     assert(face_report.source_degenerate_face_count==0);
     assert(face_report.quantized_degenerate_face_count==1);
+    assert(face_report.first_quantized_degenerate_face_index==1U);
     assert(face_report.flipped_face_count==0);
 
     const auto write=col::write_col_model(m);
     assert(!write.ok);
     assert(!write.diagnostics.errors.empty());
     assert(write.diagnostics.errors.back().error_id=="ERR_COL_FACE_QUANTIZATION");
+    assert(write.diagnostics.errors.back().technical_cause.find(
+        "first-quantized-degenerate=1")!=std::string::npos);
 }
 
 void rejects_collapsed_shadow_faces() {
@@ -122,6 +128,7 @@ void rejects_collapsed_shadow_faces() {
     const auto report=col::evaluate_face_quantization(m.shadow_vertices,m.shadow_faces);
     assert(!report.topology_preserved);
     assert(report.quantized_degenerate_face_count==1);
+    assert(report.first_quantized_degenerate_face_index==0U);
     const auto write=col::write_col_model(m);
     assert(!write.ok);
     assert(!write.diagnostics.errors.empty());
