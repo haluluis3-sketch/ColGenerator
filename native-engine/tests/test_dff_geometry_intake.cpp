@@ -29,16 +29,16 @@ Bytes make_fixture(bool include_normals = true) {
         for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
     }
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
-    u32(ms,0U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
+    u32(ms,0x77U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
     Bytes mls; u32(mls,2U); u32(mls,0xffffffffU); u32(mls,0U);
     Bytes mlp; append(mlp,chunk(1U,mls)); append(mlp,chunk(7U,chunk(1U,ms)));
     Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,1U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
     Bytes ext; append(ext,chunk(0x50eU,bm));
     Bytes gp; append(gp,chunk(1U,gs)); append(gp,chunk(8U,mlp)); append(gp,chunk(3U,ext));
     Bytes gls; u32(gls,2U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp)); append(glp,chunk(15U,gp));
-    Bytes as; u32(as,0U); u32(as,0U); u32(as,0x11U); u32(as,0U);
-    Bytes as2; u32(as2,0U); u32(as2,1U); u32(as2,0x22U); u32(as2,0U);
-    Bytes as3; u32(as3,0U); u32(as3,0U); u32(as3,0x33U); u32(as3,0U);
+    Bytes as; u32(as,0U); u32(as,0U); u32(as,0x11U); u32(as,0x101U);
+    Bytes as2; u32(as2,0U); u32(as2,1U); u32(as2,0x22U); u32(as2,0x202U);
+    Bytes as3; u32(as3,0U); u32(as3,0U); u32(as3,0x33U); u32(as3,0x303U);
     Bytes cs; u32(cs,3U); u32(cs,0U); u32(cs,0U);
     Bytes cp; append(cp,chunk(1U,cs)); append(cp,chunk(14U,chunk(1U,fs))); append(cp,chunk(26U,glp));
     append(cp,chunk(20U,chunk(1U,as))); append(cp,chunk(20U,chunk(1U,as2))); append(cp,chunk(20U,chunk(1U,as3)));
@@ -73,11 +73,11 @@ int main() {
             "Per-Geometry vertex and triangle source ranges are retained");
         ok &= expect(g.atomics.size()==3U && g.atomics[0].atomic_index==0U &&
             g.atomics[0].geometry_index==0U && g.atomics[0].frame_id==0 &&
-            g.atomics[0].source_flags==0x11U &&
+            g.atomics[0].source_flags==0x11U && g.atomics[0].source_reserved==0x101U &&
             g.atomics[1].atomic_index==1U && g.atomics[1].geometry_index==1U &&
-            g.atomics[1].source_flags==0x22U &&
+            g.atomics[1].source_flags==0x22U && g.atomics[1].source_reserved==0x202U &&
             g.atomics[2].atomic_index==2U && g.atomics[2].geometry_index==0U &&
-            g.atomics[2].source_flags==0x33U,
+            g.atomics[2].source_flags==0x33U && g.atomics[2].source_reserved==0x303U,
             "Every Atomic identity, flags, and repeated Geometry reference are retained");
         ok &= expect(g.vertices.size()==6U && g.vertices[1].x==1.0 && g.vertices[2].y==1.0 &&
             g.vertices[4].x==1.0 && g.vertices[5].y==1.0,
@@ -128,9 +128,13 @@ int main() {
             "Original BinMesh split boundaries and index payloads are retained");
         ok &= expect(g.materials.size() == 2U &&
             g.materials[0].renderware_flags == decoded.document.geometries[0].material_definitions[0].flags &&
+            g.materials[0].source_reserved == 0x77U &&
             g.materials[0].color_rgba == decoded.document.geometries[0].material_definitions[0].color_rgba &&
             g.materials[0].ambient == decoded.document.geometries[0].material_definitions[0].ambient &&
             g.geometries[0].material_slot_count == 2U &&
+            g.geometries[0].morph_target_count == 1U &&
+            g.geometries[0].has_positions && g.geometries[0].has_bin_mesh &&
+            g.geometries[0].bin_mesh_indices_present &&
             g.material_slot_to_definition[0] == 0U && g.material_slot_to_definition[1] == 0U &&
             g.geometries[1].first_material == 1U && g.material_slot_to_definition[3] == 1U,
             "Decoded material properties and per-Geometry slot-to-definition mapping are retained");
