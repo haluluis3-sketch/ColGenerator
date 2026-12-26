@@ -116,7 +116,12 @@ bool verify_projection(const DffDocument& document, const CanonicalGeometry& can
         const GeometryRef& ref = canonical.geometries[geometry_index];
         if (data.morph_targets.size() != 1U || !data.morph_targets[0].has_positions) return false;
         const MorphTarget& morph = data.morph_targets[0];
-        if (ref.geometry_index != geometry_index || ref.first_vertex != vertex_cursor ||
+        if (!range_fits(material_cursor, decoded.material_definitions.size(), canonical.materials.size()) ||
+            !range_fits(material_slot_cursor, decoded.material_definition_for_slot.size(),
+                        canonical.material_slot_to_definition.size()) ||
+            !range_fits(uv_cursor, data.uv_sets.size(), canonical.uv_sets.size()) ||
+            !range_fits(split_cursor, data.bin_mesh_splits.size(), canonical.bin_mesh_splits.size()) ||
+            ref.geometry_index != geometry_index || ref.first_vertex != vertex_cursor ||
             ref.vertex_count != data.vertex_count || ref.first_triangle != selected_triangle_cursor ||
             ref.first_uv_set != uv_cursor || ref.first_color_byte != color_cursor ||
             ref.first_material != material_cursor || ref.first_material_slot != material_slot_cursor ||
@@ -368,7 +373,6 @@ DffGeometryIntakeResult intake_dff_geometry(
         node.local_transform.m[6] = frame.at[1];
         node.local_transform.m[8] = frame.right[2];
         node.local_transform.m[9] = frame.up[2];
-        node.local_transform.m[9] = frame.up[2];
         node.local_transform.m[10] = frame.at[2];
         node.local_transform.m[12] = frame.position[0];
         node.local_transform.m[13] = frame.position[1];
@@ -410,6 +414,10 @@ DffGeometryIntakeResult intake_dff_geometry(
             canonical.uv_sets.size() > std::numeric_limits<std::uint32_t>::max() - data.uv_sets.size() ||
             canonical.vertex_colors_rgba.size() > std::numeric_limits<std::uint32_t>::max() -
                                                        data.vertex_colors_rgba.size() ||
+            data.struct_triangles.size() > kMaxSourceTriangles ||
+            data.bin_mesh_triangles.size() > kMaxSourceTriangles ||
+            canonical.source_struct_triangles.size() > kMaxSourceTriangles - data.struct_triangles.size() ||
+            canonical.source_bin_mesh_triangles.size() > kMaxSourceTriangles - data.bin_mesh_triangles.size() ||
             canonical.source_struct_triangles.size() > std::numeric_limits<std::uint32_t>::max() -
                                                           data.struct_triangles.size() ||
             canonical.source_bin_mesh_triangles.size() > std::numeric_limits<std::uint32_t>::max() -
@@ -540,6 +548,7 @@ DffGeometryIntakeResult intake_dff_geometry(
             if (binding.material_slot != split.material_index ||
                 binding.material_definition >= geometry.material_definitions.size() ||
                 split.indices.size() != split.declared_index_count ||
+                split.indices.size() > kMaxSourceBinMeshIndices ||
                 canonical.bin_mesh_indices.size() > kMaxSourceBinMeshIndices - split.indices.size() ||
                 canonical.bin_mesh_indices.size() > std::numeric_limits<std::uint32_t>::max() -
                                                         split.indices.size()) {
