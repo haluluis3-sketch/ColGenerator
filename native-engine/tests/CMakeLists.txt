@@ -78,3 +78,16 @@ else()
 endif()
 
 add_test(NAME ColgenDffDocumentModelTests COMMAND colgen_dff_document_model_tests)
+
+add_executable(colgen_dff_collision_pipeline_tests test_dff_collision_pipeline.cpp)
+target_link_libraries(colgen_dff_collision_pipeline_tests PRIVATE
+    colgen_contracts colgen_dff_pipeline colgen_col
+)
+
+if(MSVC)
+    target_compile_options(colgen_dff_collision_pipeline_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_dff_collision_pipeline_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenDffCollisionPipelineTests COMMAND colgen_dff_collision_pipeline_tests)
