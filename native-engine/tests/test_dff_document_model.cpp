@@ -42,7 +42,8 @@ Bytes material() {
     f32(p, 1.F); f32(p, 1.F); f32(p, 1.F);
     return chunk(7U, chunk(1U, p));
 }
-Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_reference = false) {
+Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_reference = false,
+               bool invalid_bin_mesh_material = false) {
     Bytes geom_struct;
     u16(geom_struct, 0U); geom_struct.push_back(0U); geom_struct.push_back(0U);
     u32(geom_struct, 1U); u32(geom_struct, 3U); u32(geom_struct, 1U);
@@ -64,7 +65,7 @@ Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_ref
 
     Bytes bin_mesh;
     u32(bin_mesh, 0U); u32(bin_mesh, 1U); u32(bin_mesh, 3U);
-    u32(bin_mesh, 3U); u32(bin_mesh, 1U);
+    u32(bin_mesh, 3U); u32(bin_mesh, invalid_bin_mesh_material ? 4U : 1U);
     u32(bin_mesh, 0U); u32(bin_mesh, 1U); u32(bin_mesh, 2U);
     Bytes extension_payload;
     append(extension_payload, chunk(0x50EU, bin_mesh));
@@ -76,7 +77,8 @@ Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_ref
     return chunk(15U, geometry_payload);
 }
 Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
-                 bool invalid_triangle_material = false, bool invalid_material_reference = false) {
+                 bool invalid_triangle_material = false, bool invalid_material_reference = false,
+                 bool invalid_bin_mesh_material = false) {
     Bytes frame_struct;
     u32(frame_struct, 2U);
     append(frame_struct, frame(cycle ? 1 : -1));
@@ -86,7 +88,7 @@ Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
     u32(geometry_list_struct, 1U);
     Bytes geometry_list_payload;
     append(geometry_list_payload, chunk(1U, geometry_list_struct));
-    append(geometry_list_payload, geometry(invalid_triangle_material, invalid_material_reference));
+    append(geometry_list_payload, geometry(invalid_triangle_material, invalid_material_reference, invalid_bin_mesh_material));
 
     Bytes atomic_struct;
     u32(atomic_struct, bad_atomic_frame ? 8U : 1U);
@@ -177,6 +179,15 @@ int main() {
             bad_triangle_material_tree.roots.front(), bad_triangle_material);
         ok &= expect(result.error == colgen::dff::DocumentError::MaterialIndexOutOfRange,
                      "STRUCT triangle material index outside MaterialList is rejected");
+    }
+
+    const Bytes bad_bin_mesh_material = make_clump(false, false, false, false, true);
+    const auto bad_bin_mesh_material_tree = colgen::dff::parse_dff_chunks(bad_bin_mesh_material);
+    if (bad_bin_mesh_material_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(
+            bad_bin_mesh_material_tree.roots.front(), bad_bin_mesh_material);
+        ok &= expect(result.error == colgen::dff::DocumentError::MaterialIndexOutOfRange,
+                     "BinMesh split material index outside MaterialList is rejected");
     }
 
     if (!ok) return EXIT_FAILURE;
