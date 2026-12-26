@@ -416,6 +416,8 @@ DffCollisionPipelineResult generate_col_from_dff(
         });
     std::ostringstream config_json_stream;
     config_json_stream.imbue(std::locale::classic());
+    const std::string model_name_sha256 = colgen::geometry::compute_sha256_hex(
+        reinterpret_cast<const std::uint8_t*>(model_name.data()), model_name.size());
     config_json_stream << std::setprecision(17)
         << "{"
         << "\"allow_box_primitives\":" << (config.allow_box_primitives ? "true" : "false") << ','
@@ -426,6 +428,7 @@ DffCollisionPipelineResult generate_col_from_dff(
         << "\"default_surface\":" << static_cast<unsigned int>(config.surface_classification.default_surface) << ','
         << "\"max_quantization_error_eq\":" << config.max_quantization_error_eq << ','
         << "\"model_id\":" << config.model_id << ','
+        << "\"model_name_sha256\":\"" << model_name_sha256 << "\","
         << "\"object_category\":" << static_cast<unsigned int>(config.surface_classification.object_category) << ','
         << "\"overrides\":[";
     for (std::size_t i = 0; i < canonical_overrides.size(); ++i) {
