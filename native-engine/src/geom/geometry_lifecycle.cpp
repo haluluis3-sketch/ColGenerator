@@ -488,6 +488,8 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
 
     hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_slots.size()));
     for (const std::uint32_t value : geometry.triangle_material_slots) hash.integer(value);
+    hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_local_definitions.size()));
+    for (const std::uint32_t value : geometry.triangle_material_local_definitions) hash.integer(value);
     hash.integer(static_cast<std::uint64_t>(geometry.bin_mesh_indices.size()));
     for (const std::uint32_t value : geometry.bin_mesh_indices) hash.integer(value);
     hash.integer(static_cast<std::uint64_t>(geometry.bin_mesh_splits.size()));
