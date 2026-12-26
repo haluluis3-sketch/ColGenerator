@@ -140,7 +140,8 @@ jobs:
           emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
           script: |
             set -euo pipefail
-            DEVICE_ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+            adb devices -l
+            DEVICE_ABI="$(adb -e shell getprop ro.product.cpu.abi | tr -d '\r')"
             echo "Android emulator ABI: ${DEVICE_ABI}"
             test "${DEVICE_ABI}" = "x86_64"
             gradle --no-daemon --console=plain :app:connectedDebugAndroidTest --stacktrace
@@ -178,6 +179,8 @@ jobs:
             -I"${JAVA_HOME}/include/linux" \
             -Inative-engine/include \
             native-bridge/src/main/cpp/colgen_jni.cpp \
+            native-engine/src/geom/geometry_reconstruction.cpp \
+            native-engine/src/spatial/structural_analysis.cpp \
             -o "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so"
           readelf -h "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so" | tee "${RUNNER_TEMP}/jni-host-elf-header.txt"
           grep -Eq 'Machine:.*AArch64' "${RUNNER_TEMP}/jni-host-elf-header.txt"
