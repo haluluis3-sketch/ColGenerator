@@ -5,22 +5,9 @@
 #include <string>
 #include <vector>
 
-namespace colgen {
+#include "colgen/types.hpp"
 
-// Describes the object's geometric/functional role. It is not a GTA surface ID
-// and is never used as an implicit material-to-surface mapping.
-enum class ObjectCategory : std::uint8_t {
-    Unknown = 0,
-    Ground,
-    Road,
-    Wall,
-    Fence,
-    Tree,
-    Building,
-    Prop,
-    Vehicle,
-    Water
-};
+namespace colgen {
 
 // Named GTA SA surfinfo.dat entries. Unlisted IDs remain representable only
 // through explicit extension work; this initial table covers common surfaces.
