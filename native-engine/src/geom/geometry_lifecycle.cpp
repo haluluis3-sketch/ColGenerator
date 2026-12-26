@@ -287,6 +287,8 @@ std::string operation_id_for(const WorkingGeometry& working, const OperationReco
     hash.integer(static_cast<std::uint8_t>(record.transform_state_before));
     hash.integer(static_cast<std::uint8_t>(record.coordinate_space_after));
     hash.integer(static_cast<std::uint8_t>(record.transform_state_after));
+    hash.integer(static_cast<std::uint8_t>(record.validation_status));
+    hash.integer(static_cast<std::uint8_t>(record.validation_level));
     return "op-" + hash.finish();
 }
 
@@ -311,7 +313,7 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
     for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
         const auto& record = working.operation_history[i];
         const auto sequence = static_cast<std::uint64_t>(i) + 1u;
-        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||
+        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||\n            static_cast<std::uint8_t>(record.validation_status) > static_cast<std::uint8_t>(ValidationStatus::EngineVerified) ||\n            static_cast<std::uint8_t>(record.validation_level) > static_cast<std::uint8_t>(ValidationLevel::L5_RuntimeCompatibility) ||
             record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
             record.input_fingerprint != expected_fingerprint ||
             record.revision_before != expected_revision ||
