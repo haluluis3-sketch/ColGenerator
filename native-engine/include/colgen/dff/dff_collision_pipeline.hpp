@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "colgen/surface_classification.hpp"
+
 namespace colgen::dff {
 
 struct DffCollisionPipelineResult {
@@ -29,7 +31,8 @@ struct DffCollisionPipelineResult {
 [[nodiscard]] DffCollisionPipelineResult generate_col_from_dff(
     std::span<const std::uint8_t> bytes,
     const std::string& model_name,
-    std::uint16_t model_id = 0
+    std::uint16_t model_id = 0,
+    const SurfaceClassificationConfig& surface_classification = {}
 );
 
 }  // namespace colgen::dff
