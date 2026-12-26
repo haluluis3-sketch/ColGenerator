@@ -16,10 +16,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: feature/dff-rwparser-foundation
+      - name: Download source snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/colgen-source"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/zipball/feature/dff-rwparser-foundation" \
+            --output "${RUNNER_TEMP}/colgen-source.zip"
+          unzip -q "${RUNNER_TEMP}/colgen-source.zip" -d "${RUNNER_TEMP}/colgen-source"
+          archive_root="$(find "${RUNNER_TEMP}/colgen-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "${archive_root}"
+          cp -a "${archive_root}/." .
 
       - name: Configure native engine tests
         run: cmake -S native-engine -B build/dff-tests -DCOLGEN_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
