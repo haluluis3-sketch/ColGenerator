@@ -307,6 +307,11 @@ DffCollisionPipelineResult generate_col_from_dff(
         const std::uint32_t vertex_base = static_cast<std::uint32_t>(canonical.vertices.size());
         const Transform& transform = world[atomic_frame_index];
         const bool mirrored = determinant(transform) < 0.0;
+        if (all_geometries_have_normals &&
+            (source_ref.first_vertex > source_geometry.normals.size() ||
+             source_vertex_count > source_geometry.normals.size() - source_ref.first_vertex)) {
+            return failure("GeometryRef normal range is outside immutable SourceGeometry arrays.");
+        }
         if (source_ref.first_uv_set > source_geometry.uv_sets.size() ||
             source_ref.uv_set_count > source_geometry.uv_sets.size() - source_ref.first_uv_set) {
             return failure("GeometryRef UV-set range is outside immutable SourceGeometry arrays.");
