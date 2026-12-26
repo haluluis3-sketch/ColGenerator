@@ -411,6 +411,10 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         for (const double value : frame.world_transform.m) hash.real(value);
         hash.integer(static_cast<std::uint8_t>(frame.negative_determinant));
         hash.integer(frame.source_flags);
+        for (const std::uint32_t bits : frame.source_transform_bits) hash.integer(bits);
+        hash.integer(static_cast<std::uint8_t>(frame.source_transform_finite));
+        hash.integer(frame.first_non_finite_component);
+        hash.integer(frame.first_non_finite_bits);
     }
 
     hash.integer(static_cast<std::uint64_t>(geometry.geometries.size()));
