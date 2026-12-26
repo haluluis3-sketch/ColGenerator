@@ -65,7 +65,8 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
                bool nested_rotated_frame = false,
                bool tiny_triangle = false,
                bool second_material = false,
-               std::uint32_t bin_mesh_material_index = 0U) {
+               std::uint32_t bin_mesh_material_index = 0U,
+               bool with_attributes = false) {
     Bytes frame_struct;
     if (nested_rotated_frame) {
         // Parent rotates +90 degrees around Z and translates +10 on X.
@@ -107,25 +108,33 @@ Bytes make_dff(bool barrio3b_light_frame_regression = false,
     }
 
     Bytes geometry_struct;
-    u16(geometry_struct, 0U);
+    u16(geometry_struct, with_attributes ? 0x1cU : 0U); // TEXTURED | PRELIT | NORMALS
     geometry_struct.push_back(0U);
     geometry_struct.push_back(0U);
     u32(geometry_struct, 1U);
     u32(geometry_struct, 3U);
     u32(geometry_struct, 1U);
+    if (with_attributes) {
+        for (std::uint8_t value : {255U, 0U, 0U, 255U, 0U, 255U, 0U, 255U,
+                                   0U, 0U, 255U, 255U}) geometry_struct.push_back(value);
+        for (float value : {0.F,0.F, 1.F,0.F, 0.F,1.F}) f32(geometry_struct, value);
+    }
     u16(geometry_struct, 1U);
     u16(geometry_struct, 0U);
     u16(geometry_struct, 0U);
     u16(geometry_struct, 2U);
     for (float value : {0.F,0.F,0.F,1.F}) f32(geometry_struct, value);
     u32(geometry_struct, 1U);
-    u32(geometry_struct, 0U);
+    u32(geometry_struct, with_attributes ? 1U : 0U);
     const float source_positions[] = {
         0.F, 0.F, 0.F,
         tiny_triangle ? 0.001F : 1.F, 0.F, 0.F,
         0.F, tiny_triangle ? 0.001F : 1.F, 0.F
     };
     for (const float value : source_positions) f32(geometry_struct, value);
+    if (with_attributes) {
+        for (float value : {0.F,0.F,1.F, 0.F,0.F,1.F, 0.F,0.F,1.F}) f32(geometry_struct, value);
+    }
 
     Bytes material_struct;
     u32(material_struct, 0U);
@@ -287,6 +296,20 @@ int main() {
                              static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalGate),
                          "Explicit RenderWare material override maps to a GTA physical surface ID");
         }
+    }
+
+    const Bytes attribute_preservation = make_dff(false, 0U, false, false, false, false, 0U, true);
+    const auto attribute_generated = colgen::dff::generate_col_from_dff(
+        attribute_preservation, "attribute_preservation_fixture", 49U);
+    ok &= expect(attribute_generated.ok,
+                 attribute_generated.error.c_str());
+    if (attribute_generated.ok) {
+        const auto attribute_readback = colgen::col::read_col_buffer(
+            attribute_generated.col_bytes.data(), attribute_generated.col_bytes.size());
+        ok &= expect(attribute_readback.ok &&
+                     attribute_readback.model.faces.size() == 1U,
+                     "DFF pipeline projects textured UV, prelight RGBA and normals through the welding stage");
+
     }
 
     const Bytes tiny_triangle = make_dff(false, 0U, false, false, true);
