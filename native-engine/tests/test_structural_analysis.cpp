@@ -117,7 +117,7 @@ void test_collision_face_crossing_opening_is_rejected() {
     assert(!result.passed);
     assert(result.violations.size() == 1u);
     assert(result.violations.front().blocking_primitive_type == "FACE");
-    assert(result.diagnostics.errors.front().cause.find("index=0") != std::string::npos);
+    assert(result.diagnostics.errors.front().technical_cause.find("index=0") != std::string::npos);
 }
 
 void test_nested_disconnected_surfaces_are_not_inferred_as_apertures() {
