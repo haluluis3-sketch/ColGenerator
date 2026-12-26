@@ -30,10 +30,10 @@ Bytes make_fixture() {
     Bytes bm; u32(bm,0U); u32(bm,1U); u32(bm,3U); u32(bm,3U); u32(bm,0U); u32(bm,0U); u32(bm,1U); u32(bm,2U);
     Bytes ext; append(ext,chunk(0x50eU,bm));
     Bytes gp; append(gp,chunk(1U,gs)); append(gp,chunk(8U,mlp)); append(gp,chunk(3U,ext));
-    Bytes gls; u32(gls,1U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp));
-    Bytes as; u32(as,0U); u32(as,0U); u32(as,0U); u32(as,0U);
-    Bytes cs; u32(cs,1U); u32(cs,0U); u32(cs,0U);
-    Bytes cp; append(cp,chunk(1U,cs)); append(cp,chunk(14U,chunk(1U,fs))); append(cp,chunk(26U,glp)); append(cp,chunk(20U,chunk(1U,as)));
+    Bytes gls; u32(gls,2U); Bytes glp; append(glp,chunk(1U,gls)); append(glp,chunk(15U,gp)); append(glp,chunk(15U,gp));
+    Bytes as; u32(as,0U); u32(as,0U); u32(as,0U); u32(as,0U); Bytes as2; u32(as2,0U); u32(as2,1U); u32(as2,0U); u32(as2,0U);
+    Bytes cs; u32(cs,2U); u32(cs,0U); u32(cs,0U);
+    Bytes cp; append(cp,chunk(1U,cs)); append(cp,chunk(14U,chunk(1U,fs))); append(cp,chunk(26U,glp)); append(cp,chunk(20U,chunk(1U,as))); append(cp,chunk(20U,chunk(1U,as2)));
     return chunk(16U,cp);
 }
 bool expect(bool v,const char* m) { if(!v) std::cerr<<"FAIL: "<<m<<"\n"; return v; }
@@ -48,11 +48,27 @@ int main() {
         const auto& g=source.geometry();
         ok &= expect(source.descriptor().source_content_sha256==colgen::geometry::compute_sha256_hex(bytes.data(),bytes.size()),"source SHA-256 is computed from exact input bytes");
         ok &= expect(source.descriptor().source_byte_size==bytes.size(),"source byte size is exact");
-        ok &= expect(g.geometries.size()==1U && g.geometries[0].geometry_index==0U,"Geometry index and identity are retained");
-        ok &= expect(g.geometries[0].vertex_count==3U && g.geometries[0].triangle_count==1U,"Geometry source ranges are retained");
-        ok &= expect(g.atomics.size()==1U && g.atomics[0].atomic_index==0U && g.atomics[0].geometry_index==0U && g.atomics[0].frame_id==0,"Atomic-to-Geometry and Frame identity are retained");
-        ok &= expect(g.vertices.size()==3U && g.vertices[1].x==1.0 && g.vertices[2].y==1.0,"Source positions exactly match decoded float values");
-        ok &= expect(g.triangles.size()==1U && g.triangles[0].i0==0U && g.triangles[0].i1==1U && g.triangles[0].i2==2U,"BinMesh triangle indices exactly match decoded indices");
+        ok &= expect(g.geometries.size()==2U && g.geometries[0].geometry_index==0U &&
+            g.geometries[1].geometry_index==1U,"Every Geometry index and identity is retained");
+        ok &= expect(g.geometries[0].vertex_count==3U && g.geometries[0].triangle_count==1U &&
+            g.geometries[1].first_vertex==3U && g.geometries[1].first_triangle==1U,
+            "Per-Geometry vertex and triangle source ranges are retained");
+        ok &= expect(g.atomics.size()==2U && g.atomics[0].atomic_index==0U &&
+            g.atomics[0].geometry_index==0U && g.atomics[0].frame_id==0 &&
+            g.atomics[1].atomic_index==1U && g.atomics[1].geometry_index==1U,
+            "Every Atomic-to-Geometry and Frame identity is retained");
+        ok &= expect(g.vertices.size()==6U && g.vertices[1].x==1.0 && g.vertices[2].y==1.0 &&
+            g.vertices[4].x==1.0 && g.vertices[5].y==1.0,
+            "Source positions exactly match both decoded Geometry arrays");
+        ok &= expect(g.triangles.size()==2U && g.triangles[0].i0==0U &&
+            g.triangles[0].i1==1U && g.triangles[0].i2==2U &&
+            g.triangles[1].i0==3U && g.triangles[1].i1==4U && g.triangles[1].i2==5U,
+            "BinMesh triangle indices exactly match both decoded Geometry arrays");
+        const auto& decoded0=result.decoded_document.geometries[0].data;
+        const auto& decoded1=result.decoded_document.geometries[1].data;
+        ok &= expect(g.vertices[0].x==decoded0.morph_targets[0].positions_xyz[0] &&
+            g.vertices[3].x==decoded1.morph_targets[0].positions_xyz[0],
+            "SourceGeometry vertex values are compared directly with parser output");
         ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 && g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0,"Frame local transform is retained without applying it to source vertices");
     }
     const Bytes invalid{0U,1U,2U};
