@@ -199,7 +199,7 @@ inline bool write_col3_canonical(const std::string& path, const col::ColModel& m
     out << "],\"shadow_faces\":[";
     for (std::size_t i = 0; i < model.shadow_faces.size(); ++i) {
         if (i) out << ',';
-        const ColFace& face = model.shadow_faces[i];
+        const col::ColFace& face = model.shadow_faces[i];
         out << '[' << face.a << ',' << face.b << ',' << face.c << ','
             << static_cast<unsigned int>(face.surface.material) << ','
             << static_cast<unsigned int>(face.surface.flag) << ','
