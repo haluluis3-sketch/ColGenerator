@@ -100,6 +100,7 @@ class ReleaseGateTests(unittest.TestCase):
         base = {
             "schema": "colgen.verification.v1",
             "contract_version": "1.0.0",
+            "execution_id": "execution-001",
             "fixture": {"sha256": "a" * 64, "byte_size": 4},
             "engine": {"commit": "deadbeef"},
             "stages": {
