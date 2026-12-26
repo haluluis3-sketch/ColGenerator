@@ -274,7 +274,8 @@ bool valid_provenance_chain(const WorkingGeometry& working) {
     for (std::size_t i = 0; i < working.operation_history.size(); ++i) {
         const auto& record = working.operation_history[i];
         const auto sequence = static_cast<std::uint64_t>(i) + 1u;
-        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||\n            record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
+        if (static_cast<std::uint8_t>(record.kind) > static_cast<std::uint8_t>(OperationKind::CollisionBuild) ||
+            record.operation_name.empty() || !is_valid_parameters_object(record.parameters_json) ||
             record.input_fingerprint != expected_fingerprint ||
             record.revision_before != expected_revision ||
             record.coordinate_space_before != expected_space ||
@@ -318,7 +319,6 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
     for (std::size_t i = 0; i < geometry.triangles.size(); ++i) {
         const auto& triangle = geometry.triangles[i];
         hash.integer(triangle.i0); hash.integer(triangle.i1); hash.integer(triangle.i2);
-        hash.integer(i < geometry.triangle_material_indices.size() ? geometry.triangle_material_indices[i] : 0u);
     }
     hash.integer(static_cast<std::uint64_t>(geometry.triangle_material_indices.size()));
     for (const auto material : geometry.triangle_material_indices) hash.integer(material);
