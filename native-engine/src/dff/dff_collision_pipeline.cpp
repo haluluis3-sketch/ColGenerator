@@ -206,6 +206,7 @@ DffCollisionPipelineResult generate_col_from_dff(
     colgen::CanonicalGeometry canonical;
     canonical.model_name = model_name;
     canonical.geometry_kind = colgen::GeometryKind::StandardGeometry;
+    canonical.object_category = surface_classification.object_category;
     canonical.validation_status = colgen::ValidationStatus::Valid;
     canonical.validation_level = colgen::ValidationLevel::L1_BinaryIntegrity;
     canonical.traceability = source_geometry.traceability;
