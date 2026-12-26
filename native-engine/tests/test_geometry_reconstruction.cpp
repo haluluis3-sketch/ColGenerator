@@ -25,6 +25,9 @@ void test_duplicate_degenerate_zero_area_and_determinism() {
     g.vertices.push_back({8,0,0});
     g.vertices.push_back({9,0,0});
     g.triangles.push_back({7,8,9});
+    // Keep per-face metadata aligned after extending the triangle stream.
+    g.triangle_material_indices.push_back(0);
+    g.triangle_component_ids.push_back(2);
     const auto a=colgen::geom::reconstruct_geometry(g);
     const auto b=colgen::geom::reconstruct_geometry(g);
     assert(a.reconstructed_ok);
