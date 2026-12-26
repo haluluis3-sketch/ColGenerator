@@ -86,6 +86,8 @@ def main() -> int:
                 "Report contains a stage not defined by the unified contract.",
             ))
     android_owned_stages = {"android_runtime", "android_dff_parity"}
+    for stage_name in android_owned_stages:
+        merged["stages"].pop(stage_name, None)
     if isinstance(host_stages, dict) and isinstance(android_stages, dict):
         for stage_name in sorted((set(host_stages) & set(android_stages)) - android_owned_stages):
             if host_stages[stage_name] != android_stages[stage_name]:
