@@ -94,6 +94,8 @@ struct MaterialRef {
     float specular = 0.0F;
     float diffuse = 0.0F;
     std::string texture_name;
+    std::string texture_mask_name;
+    std::uint32_t texture_filter_addressing = 0U;
     bool has_alpha = false;
 };
 
