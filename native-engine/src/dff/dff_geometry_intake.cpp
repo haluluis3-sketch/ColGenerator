@@ -63,6 +63,7 @@ bool range_fits(std::size_t first, std::size_t count, std::size_t size) noexcept
     return first <= size && count <= size - first;
 }
 
+// Preserve the raw plugin inventory even when a format-specific decoder is not available.
 SourcePluginDecodeState source_plugin_decode_state(std::uint32_t plugin_id) noexcept {
     if (plugin_id == 0x50eU) return SourcePluginDecodeState::Decoded; // BinMesh
     if (plugin_id == 0x510U || plugin_id == kSkinPlugin) {
