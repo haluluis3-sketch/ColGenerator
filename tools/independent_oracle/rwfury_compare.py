@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import platform
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,12 @@ class Differential:
         self.field_coverage.append({
             "path": path, "status": "UNSUPPORTED",
             "mandatory": mandatory, "reason": reason,
+        })
+
+    def not_applicable(self, path: str, reason: str) -> None:
+        self.field_coverage.append({
+            "path": path, "status": "NOT_APPLICABLE",
+            "mandatory": False, "reason": reason,
         })
 
     def mismatch(
@@ -281,7 +288,68 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
                    "Atomic flags differ.")
 
 
+def compare_col3_header(cpp: dict[str, Any], data: bytes, diff: Differential) -> None:
+    if len(data) < 120:
+        diff.mismatch("DIFF_COL3_HEADER", "$.header.size", 120, len(data),
+                      "COL3 header is truncated.")
+        return
+    diff.exact("DIFF_COL3_HEADER", "$.header.magic", b"COL3", data[:4],
+               "Generated collision file is not COL3.")
+    declared_size = struct.unpack_from("<I", data, 4)[0]
+    diff.exact("DIFF_COL3_HEADER", "$.header.file_size", len(data) - 8, declared_size,
+               "COL3 declared file size does not match the actual byte stream.")
+    sphere_count, box_count, face_count, line_count, pad, flags = struct.unpack_from("<HHHBBI", data, 72)
+    diff.exact("DIFF_COL3_HEADER", "$.header.sphere_count", cpp["sphere_count"], sphere_count,
+               "COL3 header sphere count differs from canonical readback.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.box_count", cpp["box_count"], box_count,
+               "COL3 header box count differs from canonical readback.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.face_count", len(cpp["faces"]), face_count,
+               "COL3 header face count differs from canonical readback.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.line_count", cpp["line_count"], line_count,
+               "COL3 line count differs from the supported no-line output contract.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.alignment_pad", 0, pad,
+               "COL3 header alignment byte must be zero.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.flags", cpp["expected_header_flags"], flags,
+               "COL3 flags differ from the canonical output contract.")
+    offsets = struct.unpack_from("<6I", data, 84)
+    shadow_face_count, shadow_vertex_offset, shadow_face_offset = struct.unpack_from("<III", data, 108)
+    names = ("spheres", "boxes", "lines", "vertices", "faces", "triangle_planes")
+    expected_presence = (
+        cpp["sphere_count"] > 0, cpp["box_count"] > 0, False,
+        bool(cpp["vertices"]), bool(cpp["faces"]), False,
+    )
+    for name, offset, present in zip(names, offsets, expected_presence):
+        if offset and (4 + offset < 120 or 4 + offset >= len(data)):
+            diff.mismatch("DIFF_COL3_HEADER_OFFSET", f"$.header.offsets.{name}",
+                          f"absolute offset in [120,{len(data)})", 4 + offset,
+                          "COL3 section offset is outside the model payload.")
+        diff.exact("DIFF_COL3_HEADER_OFFSET", f"$.header.offsets.{name}.presence",
+                   bool(present), bool(offset),
+                   "COL3 section offset presence differs from canonical section inventory.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.shadow_face_count",
+               len(cpp["shadow_faces"]), shadow_face_count,
+               "COL3 shadow face count differs from canonical readback.")
+    for name, offset, present in (
+        ("shadow_vertices", shadow_vertex_offset, bool(cpp["shadow_vertices"])),
+        ("shadow_faces", shadow_face_offset, bool(cpp["shadow_faces"])),
+    ):
+        if offset and (4 + offset < 120 or 4 + offset >= len(data)):
+            diff.mismatch("DIFF_COL3_HEADER_OFFSET", f"$.header.offsets.{name}",
+                          f"absolute offset in [120,{len(data)})", 4 + offset,
+                          "COL3 shadow section offset is outside the model payload.")
+        diff.exact("DIFF_COL3_HEADER_OFFSET", f"$.header.offsets.{name}.presence",
+                   present, bool(offset),
+                   "COL3 shadow section offset presence differs from canonical inventory.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.face_group_flag",
+               False, bool(flags & 0x08),
+               "COL3 face groups are outside the current codec contract.")
+    diff.exact("DIFF_COL3_HEADER", "$.header.shadow_flag",
+               bool(cpp["shadow_faces"]), bool(flags & 0x10),
+               "COL3 shadow flag does not match the shadow face section.")
+
+
 def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential) -> None:
+    compare_col3_header(cpp, reference_bytes, diff)
     reference = Col.from_bytes(reference_bytes)
     diff.exact("DIFF_COL3_STRUCTURE", "$.models.length",
                1, len(reference.models), "rwfury did not decode exactly one COL model.")
@@ -307,21 +375,39 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
                  "Decoded COL vertex coordinates differ.", COL_FLOAT_TOLERANCE)
     diff.exact("DIFF_COL3_STRUCTURE", "$.spheres.length",
                cpp["sphere_count"], len(model.spheres), "COL sphere count differs.")
+    cpp_sphere_values = [v for item in cpp["spheres"] for v in (*item["center"], item["radius"])]
+    ref_sphere_values = [v for sphere in model.spheres for v in (*sphere.center, sphere.radius)]
+    diff.numbers("DIFF_COL3_SPHERE", "$.spheres.geometry", cpp_sphere_values, ref_sphere_values,
+                 "COL sphere center or radius differs.", COL_FLOAT_TOLERANCE)
+    diff.exact("DIFF_COL3_SPHERE", "$.spheres.surface",
+               [item["surface"] for item in cpp["spheres"]],
+               [[s.surface.material, s.surface.flag, s.surface.brightness, s.surface.light]
+                for s in model.spheres],
+               "COL sphere surface properties differ.")
     diff.exact("DIFF_COL3_STRUCTURE", "$.boxes.length",
                cpp["box_count"], len(model.boxes), "COL box count differs.")
+    cpp_box_values = [v for item in cpp["boxes"] for v in (*item["min"], *item["max"])]
+    ref_box_values = [v for box in model.boxes for v in (*box.min, *box.max)]
+    diff.numbers("DIFF_COL3_BOX", "$.boxes.bounds", cpp_box_values, ref_box_values,
+                 "COL box bounds differ.", COL_FLOAT_TOLERANCE)
+    diff.exact("DIFF_COL3_BOX", "$.boxes.surface",
+               [item["surface"] for item in cpp["boxes"]],
+               [[b.surface.material, b.surface.flag, b.surface.brightness, b.surface.light]
+                for b in model.boxes],
+               "COL box surface properties differ.")
+    diff.exact("DIFF_COL3_STRUCTURE", "$.face_groups.length",
+               cpp["face_group_count"], len(model.face_groups),
+               "COL face-group count differs.")
     cpp_faces = cpp["faces"]
-    # rwfury 0.6.1 ColFace exposes exactly a, b, c, material and light.
-    # Compare only sourced fields; never fabricate reference padding.
-    ref_faces = [[face.a, face.b, face.c, face.material, face.light]
-                 for face in model.faces]
-    cpp_face_projection = [[row[0], row[1], row[2], row[3], row[6]]
-                           for row in cpp_faces]
+    # COL3 triangle records encode three uint16 indices, material and light.
+    # flag/brightness are not fields in this face record.
+    ref_faces = [[face.a, face.b, face.c, face.material, face.light] for face in model.faces]
+    cpp_face_projection = [[row[0], row[1], row[2], row[3], row[6]] for row in cpp_faces]
     diff.exact("DIFF_COL3_FACE", "$.faces", cpp_face_projection, ref_faces,
                "COL face indices, material, or light differ.")
-    diff.unsupported(
+    diff.not_applicable(
         "$.faces.canonical_slots[4:6]",
-        "rwfury 0.6.1 ColFace does not expose these canonical face slots; independent semantic verification is unavailable.",
-        mandatory=True,
+        "COL3 triangle records contain only material and light after the three vertex indices; flag and brightness are not face fields.",
     )
     diff.numbers("DIFF_COL3_VERTEX", "$.shadow_vertices",
                  flatten_vec3(cpp["shadow_vertices"]), flatten_vec3(model.shadow_vertices),
@@ -329,16 +415,13 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
     cpp_shadow_faces = cpp["shadow_faces"]
     ref_shadow_faces = [[face.a, face.b, face.c, face.material, face.light]
                         for face in model.shadow_faces]
-    cpp_shadow_projection = [[row[0], row[1], row[2], row[3], row[6]]
-                             for row in cpp_shadow_faces]
+    cpp_shadow_projection = [[row[0], row[1], row[2], row[3], row[6]] for row in cpp_shadow_faces]
     diff.exact("DIFF_COL3_FACE", "$.shadow_faces", cpp_shadow_projection, ref_shadow_faces,
                "COL3 shadow face indices, material, or light differ.")
-    diff.unsupported(
+    diff.not_applicable(
         "$.shadow_faces.canonical_slots[4:6]",
-        "rwfury 0.6.1 ColFace does not expose these canonical shadow-face slots; independent semantic verification is unavailable.",
-        mandatory=True,
+        "COL3 shadow triangle records contain only material and light after the three vertex indices.",
     )
-
 
 def main() -> int:
     parser = argparse.ArgumentParser()

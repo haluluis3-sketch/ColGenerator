@@ -176,7 +176,36 @@ inline bool write_col3_canonical(const std::string& path, const col::ColModel& m
         << ",\"bounds_max\":[" << model.bounds_max.x << ',' << model.bounds_max.y << ',' << model.bounds_max.z << ']'
         << ",\"bounds_center\":[" << model.bounds_center.x << ',' << model.bounds_center.y << ',' << model.bounds_center.z << ']'
         << ",\"bounds_radius\":" << model.bounds_radius
-        << ",\"vertices\":[";
+        << ",\"sphere_count\":" << model.spheres.size()
+        << ",\"box_count\":" << model.boxes.size()
+        << ",\"face_group_count\":0,\"line_count\":0"
+        << ",\"expected_header_flags\":"
+        << ((model.spheres.empty() && model.boxes.empty() && model.faces.empty() ? 0u : 2u) |
+            (model.shadow_faces.empty() ? 0u : 16u))
+        << ",\"spheres\":[";
+    for (std::size_t i = 0; i < model.spheres.size(); ++i) {
+        if (i) out << ',';
+        const auto& sphere = model.spheres[i];
+        out << "{\"center\":[" << sphere.center.x << ',' << sphere.center.y << ',' << sphere.center.z
+            << "],\"radius\":" << sphere.radius << ",\"surface\":["
+            << static_cast<unsigned int>(sphere.surface.material) << ','
+            << static_cast<unsigned int>(sphere.surface.flag) << ','
+            << static_cast<unsigned int>(sphere.surface.brightness) << ','
+            << static_cast<unsigned int>(sphere.surface.light) << "]}";
+    }
+    out << "],\"boxes\":[";
+    for (std::size_t i = 0; i < model.boxes.size(); ++i) {
+        if (i) out << ',';
+        const auto& box = model.boxes[i];
+        out << "{\"min\":[" << box.min.x << ',' << box.min.y << ',' << box.min.z
+            << "],\"max\":[" << box.max.x << ',' << box.max.y << ',' << box.max.z
+            << "],\"surface\":["
+            << static_cast<unsigned int>(box.surface.material) << ','
+            << static_cast<unsigned int>(box.surface.flag) << ','
+            << static_cast<unsigned int>(box.surface.brightness) << ','
+            << static_cast<unsigned int>(box.surface.light) << "]}";
+    }
+    out << "],\"vertices\":[";
     for (std::size_t i = 0; i < model.vertices.size(); ++i) {
         if (i) out << ',';
         write_vec3(out, model.vertices[i]);
