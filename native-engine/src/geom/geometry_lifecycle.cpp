@@ -440,8 +440,12 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(geometry_ref.first_bin_mesh_split);
         hash.integer(geometry_ref.bin_mesh_split_count);
         hash.integer(geometry_ref.bin_mesh_face_type);
+        hash.integer(geometry_ref.morph_target_count);
         for (const double value : geometry_ref.morph_target_sphere) hash.real(value);
+        hash.integer(static_cast<std::uint8_t>(geometry_ref.has_positions));
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_normals));
+        hash.integer(static_cast<std::uint8_t>(geometry_ref.has_bin_mesh));
+        hash.integer(static_cast<std::uint8_t>(geometry_ref.bin_mesh_indices_present));
         hash.integer(geometry_ref.uv_set_count);
         hash.integer(static_cast<std::uint8_t>(geometry_ref.has_vertex_colors));
     }
@@ -452,6 +456,7 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(atomic.frame_id);
         hash.integer(atomic.geometry_index);
         hash.integer(atomic.source_flags);
+        hash.integer(atomic.source_reserved);
     }
 
     hash.integer(static_cast<std::uint64_t>(geometry.materials.size()));
@@ -460,6 +465,8 @@ std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry) {
         hash.integer(material.source_geometry_index);
         hash.integer(material.source_definition_index);
         hash.integer(material.renderware_flags);
+        hash.integer(material.source_reserved);
+        hash.integer(material.textured_marker);
         for (const std::uint8_t value : material.color_rgba) hash.integer(value);
         hash.integer(static_cast<std::uint8_t>(material.textured));
         hash.real(material.ambient);
