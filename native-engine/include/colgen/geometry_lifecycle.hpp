@@ -110,7 +110,8 @@ struct CollisionGeometry {
     std::vector<OperationRecord> operation_history;
 };
 
-[[nodiscard]] std::string compute_sha256_hex(const std::uint8_t* data, std::size_t size);\n[[nodiscard]] std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry);
+[[nodiscard]] std::string compute_sha256_hex(const std::uint8_t* data, std::size_t size);
+[[nodiscard]] std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry);
 [[nodiscard]] SourceGeometry make_source_geometry(CanonicalGeometry geometry,
                                                    SourceDescriptor descriptor);
 [[nodiscard]] WorkingGeometry make_working_geometry(
