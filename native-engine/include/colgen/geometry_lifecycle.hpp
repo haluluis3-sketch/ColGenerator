@@ -81,8 +81,10 @@ struct OperationRecord {
     std::string revision_after;
     ValidationStatus validation_status = ValidationStatus::Unsupported;
     ValidationLevel validation_level = ValidationLevel::L1_BinaryIntegrity;
-    CoordinateSpace coordinate_space = CoordinateSpace::Unknown;
-    TransformState transform_state = TransformState::Unresolved;
+    CoordinateSpace coordinate_space_before = CoordinateSpace::Unknown;
+    TransformState transform_state_before = TransformState::Unresolved;
+    CoordinateSpace coordinate_space_after = CoordinateSpace::Unknown;
+    TransformState transform_state_after = TransformState::Unresolved;
 };
 
 struct WorkingGeometry {
