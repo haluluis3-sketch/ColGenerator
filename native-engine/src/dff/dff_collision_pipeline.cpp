@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -246,32 +247,22 @@ DffCollisionPipelineResult generate_col_from_dff(
         "Only explicit per-material overrides are applied; object category is descriptive metadata and does not infer a surface. "
         "Unmapped faces use the configured explicit fallback surface.";
 
-    const bool all_geometries_have_normals = std::all_of(
+    const bool any_geometries_have_normals = std::any_of(
         source_geometry.geometries.begin(), source_geometry.geometries.end(),
         [](const colgen::GeometryRef& ref) { return ref.has_normals; });
-    const bool no_geometries_have_normals = std::none_of(
-        source_geometry.geometries.begin(), source_geometry.geometries.end(),
-        [](const colgen::GeometryRef& ref) { return ref.has_normals; });
-    if (!all_geometries_have_normals && !no_geometries_have_normals) {
-        return failure("DFF Geometries have mixed normal-presence layouts; safe canonical projection is not available.");
-    }
-    const std::uint8_t uv_set_count = source_geometry.geometries.empty()
-        ? 0U : source_geometry.geometries.front().uv_set_count;
-    const bool uniform_uv_layout = std::all_of(
-        source_geometry.geometries.begin(), source_geometry.geometries.end(),
-        [uv_set_count](const colgen::GeometryRef& ref) { return ref.uv_set_count == uv_set_count; });
-    if (!uniform_uv_layout) {
-        return failure("DFF Geometries have different UV-set counts; refusing to discard UV seam metadata during welding.");
-    }
-    const bool all_geometries_have_colors = std::all_of(
+    const bool any_geometries_have_colors = std::any_of(
         source_geometry.geometries.begin(), source_geometry.geometries.end(),
         [](const colgen::GeometryRef& ref) { return ref.has_vertex_colors; });
-    const bool no_geometries_have_colors = std::none_of(
+    const std::uint8_t uv_set_count = std::accumulate(
         source_geometry.geometries.begin(), source_geometry.geometries.end(),
-        [](const colgen::GeometryRef& ref) { return ref.has_vertex_colors; });
-    if (!all_geometries_have_colors && !no_geometries_have_colors) {
-        return failure("DFF Geometries have mixed prelight-color layouts; refusing to discard color seam metadata during welding.");
-    }
+        static_cast<std::uint8_t>(0U),
+        [](std::uint8_t count, const colgen::GeometryRef& ref) {
+            return std::max(count, ref.uv_set_count);
+        });
+    // SourceGeometry remains immutable and records exactly which Geometry
+    // owns each optional attribute. The transformed collision working set
+    // uses neutral placeholders only to keep its global per-vertex arrays
+    // aligned when different source Geometries expose different layouts.
     canonical.uv_sets.resize(uv_set_count);
     std::size_t expanded_vertices = 0U;
     std::size_t expanded_triangles = 0U;
@@ -324,30 +315,48 @@ DffCollisionPipelineResult generate_col_from_dff(
              source_ref.color_byte_count != source_vertex_count * 4U)) {
             return failure("GeometryRef prelight-color range is outside immutable SourceGeometry arrays.");
         }
-        for (std::size_t set_index = 0; set_index < source_ref.uv_set_count; ++set_index) {
-            const auto& source_uv = source_geometry.uv_sets[source_ref.first_uv_set + set_index];
-            if (source_uv.size() != source_vertex_count * 2U) {
-                return failure("DFF UV set length does not match its Geometry vertex count.");
-            }
+        for (std::size_t set_index = 0; set_index < uv_set_count; ++set_index) {
             auto& destination_uv = canonical.uv_sets[set_index];
-            destination_uv.insert(destination_uv.end(), source_uv.begin(), source_uv.end());
+            if (set_index < source_ref.uv_set_count) {
+                const auto& source_uv = source_geometry.uv_sets[source_ref.first_uv_set + set_index];
+                if (source_uv.size() != source_vertex_count * 2U) {
+                    return failure("DFF UV set length does not match its Geometry vertex count.");
+                }
+                destination_uv.insert(destination_uv.end(), source_uv.begin(), source_uv.end());
+            } else {
+                // Preserve vertex/set alignment without claiming these are
+                // source UV coordinates; the original per-Geometry UV count
+                // remains available in the immutable SourceGeometry snapshot.
+                destination_uv.insert(destination_uv.end(), source_vertex_count * 2U, 0.0F);
+            }
         }
         for (std::size_t vertex_index = 0; vertex_index < source_vertex_count; ++vertex_index) {
             const colgen::Vec3d transformed = apply(
                 transform, source_geometry.vertices[source_ref.first_vertex + vertex_index]);
             if (!finite(transformed)) return failure("Transform menghasilkan koordinat vertex non-finite.");
             canonical.vertices.push_back(transformed);
-            if (all_geometries_have_normals) {
-                const auto transformed_normal = apply_normal(
-                    transform, source_geometry.normals[source_ref.first_vertex + vertex_index]);
-                if (!finite(transformed_normal)) return failure("Normal transform menghasilkan nilai non-finite.");
-                canonical.normals.push_back(transformed_normal);
+            if (any_geometries_have_normals) {
+                if (source_ref.has_normals) {
+                    const auto transformed_normal = apply_normal(
+                        transform, source_geometry.normals[source_ref.first_vertex + vertex_index]);
+                    if (!finite(transformed_normal)) return failure("Normal transform menghasilkan nilai non-finite.");
+                    canonical.normals.push_back(transformed_normal);
+                } else {
+                    canonical.normals.push_back({});
+                }
             }
-            if (all_geometries_have_colors) {
-                const std::size_t color_offset = source_ref.first_color_byte + vertex_index * 4U;
-                for (std::size_t channel = 0; channel < 4U; ++channel) {
-                    canonical.vertex_colors_rgba.push_back(
-                        source_geometry.vertex_colors_rgba[color_offset + channel]);
+            if (any_geometries_have_colors) {
+                if (source_ref.has_vertex_colors) {
+                    const std::size_t color_offset = source_ref.first_color_byte + vertex_index * 4U;
+                    for (std::size_t channel = 0; channel < 4U; ++channel) {
+                        canonical.vertex_colors_rgba.push_back(
+                            source_geometry.vertex_colors_rgba[color_offset + channel]);
+                    }
+                } else {
+                    // Opaque white is the neutral prelight multiplier for a
+                    // Geometry with no source color array.
+                    canonical.vertex_colors_rgba.insert(
+                        canonical.vertex_colors_rgba.end(), 4U, 255U);
                 }
             }
         }
