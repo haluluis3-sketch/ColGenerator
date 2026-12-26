@@ -59,12 +59,13 @@ jobs:
           colgen_dff_document_model_tests
           colgen_dff_collision_pipeline_tests
           colgen_dff_geometry_intake_tests
+          colgen_real_dff_regression_tests
 
       - name: Run DFF parser tests with ASan and UBSan
         env:
           ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build/dff-sanitizers --output-on-failure -R 'ColgenDff'
+        run: ctest --test-dir build/dff-sanitizers --output-on-failure -R 'Colgen.*Dff'
 
       - name: Validate unified verification report JSON
         if: always()
