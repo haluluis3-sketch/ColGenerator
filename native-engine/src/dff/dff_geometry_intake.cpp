@@ -105,13 +105,13 @@ DffGeometryIntakeResult intake_dff_geometry(
         node.parent_frame_id = frame.parent_index;
         node.name = "frame_" + std::to_string(frame_index);
         node.local_transform.m[0] = frame.right[0];
-        node.local_transform.m[1] = frame.right[1];
-        node.local_transform.m[2] = frame.right[2];
-        node.local_transform.m[4] = frame.up[0];
+        node.local_transform.m[1] = frame.up[0];
+        node.local_transform.m[2] = frame.at[0];
+        node.local_transform.m[4] = frame.right[1];
         node.local_transform.m[5] = frame.up[1];
-        node.local_transform.m[6] = frame.up[2];
-        node.local_transform.m[8] = frame.at[0];
-        node.local_transform.m[9] = frame.at[1];
+        node.local_transform.m[6] = frame.at[1];
+        node.local_transform.m[8] = frame.right[2];
+        node.local_transform.m[9] = frame.up[2];
         node.local_transform.m[10] = frame.at[2];
         node.local_transform.m[12] = frame.position[0];
         node.local_transform.m[13] = frame.position[1];
@@ -160,20 +160,27 @@ DffGeometryIntakeResult intake_dff_geometry(
         identity.source_chunk_offset = static_cast<std::uint32_t>(
             std::min<std::size_t>(geometry_chunks[geometry_index]->header_offset,
                                   std::numeric_limits<std::uint32_t>::max()));
+        identity.has_normals = data.morph_targets[0].has_normals &&
+            data.morph_targets[0].normals_xyz.size() == data.morph_targets[0].positions_xyz.size();
+        identity.uv_set_count = data.uv_set_count;
+        identity.has_vertex_colors = !data.vertex_colors_rgba.empty();
         canonical.geometries.push_back(identity);
 
         const auto& positions = data.morph_targets[0].positions_xyz;
         for (std::size_t i = 0; i < positions.size(); i += 3U) {
             canonical.vertices.push_back({positions[i], positions[i + 1U], positions[i + 2U]});
         }
-        if (data.morph_targets[0].has_normals &&
-            data.morph_targets[0].normals_xyz.size() == positions.size()) {
+        if (identity.has_normals) {
             const auto& normals = data.morph_targets[0].normals_xyz;
             for (std::size_t i = 0; i < normals.size(); i += 3U) {
                 canonical.normals.push_back({normals[i], normals[i + 1U], normals[i + 2U]});
             }
         }
+        if (!identity.has_normals) {
+            canonical.normals.insert(canonical.normals.end(), data.vertex_count, Vec3d{});
+        }
         const std::uint32_t vertex_base = identity.first_vertex;
+        const std::uint32_t material_base = static_cast<std::uint32_t>(canonical.materials.size());
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             const MeshTriangle& triangle = triangles[i];
             if (triangle.indices[0] >= data.vertex_count ||
@@ -187,13 +194,13 @@ DffGeometryIntakeResult intake_dff_geometry(
                 vertex_base + triangle.indices[1],
                 vertex_base + triangle.indices[2]
             });
-            canonical.triangle_material_indices.push_back(bindings[i].material_definition);
+            canonical.triangle_material_indices.push_back(material_base + bindings[i].material_definition);
             canonical.triangle_component_ids.push_back(static_cast<std::uint32_t>(geometry_index));
         }
         for (std::size_t material_index = 0;
              material_index < geometry.material_definitions.size(); ++material_index) {
             canonical.materials.push_back(MaterialRef{
-                static_cast<std::uint32_t>(material_index),
+                material_base + static_cast<std::uint32_t>(material_index),
                 {},
                 false
             });
