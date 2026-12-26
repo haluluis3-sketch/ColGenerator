@@ -69,6 +69,16 @@ jobs:
       - name: Run complete native engine CTest suite
         run: ctest --test-dir build/native-tests --output-on-failure
 
+      - name: Validate independent oracle Python syntax
+        run: python -m py_compile tools/independent_oracle/rwfury_compare.py
+
+      - name: Validate canonical DFF and COL3 JSON
+        if: ${{ inputs.real_dff_fixture_url != '' }}
+        run: |
+          set -euo pipefail
+          python -m json.tool build/native-tests/canonical-dff.json >/dev/null
+          python -m json.tool build/native-tests/canonical-col3.json >/dev/null
+
       - name: Install pinned rwfury reference parser
         if: ${{ inputs.real_dff_fixture_url != '' }}
         run: python -m pip install --disable-pip-version-check --requirement tools/independent_oracle/requirements-rwfury.txt
