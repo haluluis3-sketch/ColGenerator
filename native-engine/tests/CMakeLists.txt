@@ -102,3 +102,14 @@ else()
 endif()
 
 add_test(NAME ColgenGeometryLifecycleTests COMMAND colgen_geometry_lifecycle_tests)
+
+add_executable(colgen_dff_geometry_intake_tests test_dff_geometry_intake.cpp)
+target_link_libraries(colgen_dff_geometry_intake_tests PRIVATE colgen_contracts colgen_dff colgen_geom)
+
+if(MSVC)
+    target_compile_options(colgen_dff_geometry_intake_tests PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(colgen_dff_geometry_intake_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME ColgenDffGeometryIntakeTests COMMAND colgen_dff_geometry_intake_tests)
