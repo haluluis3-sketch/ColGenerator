@@ -28,14 +28,7 @@ public final class NativeEngineBridge {
 
         require("colgen-contract-v0.2.0".equals(bridge.nativeGetContractVersion()),
                 "contract version mismatch");
-        require(bridge.nativeProbeCanonicalContract("arm64-host-fixture"),
-                "valid model name was rejected");
-        require(bridge.nativeProbeCanonicalContract("Model Ω / vehicle"),
-                "UTF-8 model name was rejected");
-        require(!bridge.nativeProbeCanonicalContract(null),
-                "null model name must be rejected");
-        require(!bridge.nativeProbeCanonicalContract(""),
-                "empty model name must be rejected");
+        verifyNativeGeometryAnalysis(bridge);
         require(bridge.nativeInspectPayload(null) == null,
                 "null byte array must be rejected safely");
 
