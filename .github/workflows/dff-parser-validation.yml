@@ -117,3 +117,11 @@ jobs:
           name: colgen-real-dff-regression-runner
           path: build/native-tests/tests/colgen_real_dff_regression_tests
           if-no-files-found: warn
+
+      - name: Upload ASan and UBSan real DFF regression executable
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colgen-real-dff-regression-runner-sanitized
+          path: build/dff-sanitizers/tests/colgen_real_dff_regression_tests
+          if-no-files-found: warn
