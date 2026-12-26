@@ -506,19 +506,25 @@ def compare_col3(cpp: dict[str, Any], reference_bytes: bytes, diff: Differential
         "$.faces.canonical_slots[4:6]",
         "COL3 triangle records contain only material and light after the three vertex indices; flag and brightness are not face fields.",
     )
-    diff.numbers("DIFF_COL3_VERTEX", "$.shadow_vertices",
-                 flatten_vec3(cpp["shadow_vertices"]), flatten_vec3(model.shadow_vertices),
-                 "COL3 shadow vertex coordinates differ.", COL_FLOAT_TOLERANCE)
-    cpp_shadow_faces = cpp["shadow_faces"]
-    ref_shadow_faces = [[face.a, face.b, face.c, face.material, face.light]
-                        for face in model.shadow_faces]
-    cpp_shadow_projection = [[row[0], row[1], row[2], row[3], row[6]] for row in cpp_shadow_faces]
-    diff.exact("DIFF_COL3_FACE", "$.shadow_faces", cpp_shadow_projection, ref_shadow_faces,
-               "COL3 shadow face indices, material, or light differ.")
-    diff.not_applicable(
-        "$.shadow_faces.canonical_slots[4:6]",
-        "COL3 shadow triangle records contain only material and light after the three vertex indices.",
-    )
+    if model.flags & 0x10:
+        diff.numbers("DIFF_COL3_VERTEX", "$.shadow_vertices",
+                     flatten_vec3(cpp["shadow_vertices"]), flatten_vec3(model.shadow_vertices),
+                     "COL3 shadow vertex coordinates differ.", COL_FLOAT_TOLERANCE)
+        cpp_shadow_faces = cpp["shadow_faces"]
+        ref_shadow_faces = [[face.a, face.b, face.c, face.material, face.light]
+                            for face in model.shadow_faces]
+        cpp_shadow_projection = [[row[0], row[1], row[2], row[3], row[6]] for row in cpp_shadow_faces]
+        diff.exact("DIFF_COL3_FACE", "$.shadow_faces", cpp_shadow_projection, ref_shadow_faces,
+                   "COL3 shadow face indices, material, or light differ.")
+        diff.not_applicable(
+            "$.shadow_faces.canonical_slots[4:6]",
+            "COL3 shadow triangle records contain only material and light after the three vertex indices.",
+        )
+    else:
+        diff.not_applicable(
+            "$.shadow_mesh",
+            "COL3 shadow mesh is absent because COL_FLAG_SHADOW_MESH is not set.",
+        )
 
 def main() -> int:
     parser = argparse.ArgumentParser()
