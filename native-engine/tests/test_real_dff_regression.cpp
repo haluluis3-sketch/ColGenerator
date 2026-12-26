@@ -75,9 +75,9 @@ void emit_report(const std::string& status, const std::string& message,
         << "  },\n"
         << "  \"differences\": ";
     if (status == "FAIL") {
-        out << "[{\\"code\\":\\"DIFF_REAL_DFF_REGRESSION\\","
-            << "\\"severity\\":\\"CRITICAL\\",\\"path\\":\\"$\\","
-            << "\\"message\\":\\"" << json_escape(message) << "\\"}]";
+        out << "[{\"code\":\"DIFF_REAL_DFF_REGRESSION\","
+            << "\"severity\":\"CRITICAL\",\"path\":\"$\","
+            << "\"message\":\"" << json_escape(message) << "\"}]";
     } else {
         out << "[]";
     }
