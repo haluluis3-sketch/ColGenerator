@@ -186,6 +186,16 @@ void rejects_legacy_mispacked_header() {
     assert(!col::read_col_buffer(legacy.data(),legacy.size()).ok);
 }
 
+void legacy_uses_disks_flag_roundtrip() {
+    auto model = sample(ColTargetFormat::Col3);
+    model.uses_disks = true;
+    const auto write = col::write_col_model(model);
+    assert(write.ok);
+    assert((u32(write.bytes,80) & 1U) != 0U);
+    const auto read = col::read_col_buffer(write.bytes.data(),write.bytes.size());
+    assert(read.ok && read.model.uses_disks);
+}
+
 void shadow_roundtrip() {
     auto m=sample(ColTargetFormat::Col3);
     m.shadow_vertices={{0,0,0},{0.5,0,0},{0,0.5,0}};
@@ -261,6 +271,7 @@ int main() {
     rejects_collapsed_shadow_faces();
     rejects();
     rejects_legacy_mispacked_header();
+    legacy_uses_disks_flag_roundtrip();
     shadow_roundtrip();
     bad_offset();
     count_limits();
