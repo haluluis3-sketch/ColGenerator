@@ -47,9 +47,9 @@ struct SourceDescriptor {
 class SourceGeometry final {
 public:
     SourceGeometry(const SourceGeometry&) = default;
-    SourceGeometry(SourceGeometry&&) noexcept = default;
+    SourceGeometry(SourceGeometry&&) = delete;
     SourceGeometry& operator=(const SourceGeometry&) = default;
-    SourceGeometry& operator=(SourceGeometry&&) noexcept = default;
+    SourceGeometry& operator=(SourceGeometry&&) = delete;
 
     [[nodiscard]] const CanonicalGeometry& geometry() const noexcept { return *geometry_; }
     [[nodiscard]] const SourceDescriptor& descriptor() const noexcept { return descriptor_; }
@@ -81,6 +81,8 @@ struct OperationRecord {
     std::string revision_after;
     ValidationStatus validation_status = ValidationStatus::Unsupported;
     ValidationLevel validation_level = ValidationLevel::L1_BinaryIntegrity;
+    CoordinateSpace coordinate_space = CoordinateSpace::Unknown;
+    TransformState transform_state = TransformState::Unresolved;
 };
 
 struct WorkingGeometry {
@@ -101,6 +103,9 @@ struct CollisionGeometry {
     std::string content_fingerprint;
     ValidationStatus validation_status = ValidationStatus::Unsupported;
     ValidationLevel validation_level = ValidationLevel::L1_BinaryIntegrity;
+    CoordinateSpace coordinate_space = CoordinateSpace::Unknown;
+    TransformState transform_state = TransformState::Unresolved;
+    std::vector<OperationRecord> operation_history;
 };
 
 [[nodiscard]] std::string compute_geometry_fingerprint(const CanonicalGeometry& geometry);
