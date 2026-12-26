@@ -120,12 +120,12 @@ ParseResult parse_dff_chunks(std::span<const std::uint8_t> bytes, const ParseLim
         return empty;
     }
     if (limits.max_chunks == 0U || limits.max_depth == 0U) {
-        empty.error = ParseError::TooManyChunks;
+        empty.error = ParseError::InvalidLimits;
         empty.message = "Parser limits must allow at least one chunk and one nesting level.";
         return empty;
     }
 
-    Parser parser{bytes, limits};
+    Parser parser{bytes, limits, {}, 0U};
     if (!parser.parse_range(0U, bytes.size(), 0U, parser.result.roots)) {
         return std::move(parser.result);
     }
@@ -155,6 +155,7 @@ const char* to_string(ParseError error) noexcept {
         case ParseError::NestingTooDeep: return "NestingTooDeep";
         case ParseError::MissingClump: return "MissingClump";
         case ParseError::MultipleClumps: return "MultipleClumps";
+        case ParseError::InvalidLimits: return "InvalidLimits";
     }
     return "Unknown";
 }
