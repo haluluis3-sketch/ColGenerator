@@ -271,6 +271,22 @@ int main() {
                      second_material_readback.model.faces.size() == 1U &&
                      second_material_readback.model.faces[0].surface.material == 0U,
                      "RenderWare material definition ordinal 1 is not misused as GTA physical surface ID; explicit Default surface 0 is emitted");
+        colgen::SurfaceClassificationConfig surface_config{};
+        surface_config.object_category=colgen::ObjectCategory::Fence;
+        surface_config.material_overrides={{1U,colgen::GtaPhysicalSurfaceId::MetalGate}};
+        const auto explicitly_mapped=colgen::dff::generate_col_from_dff(
+            source_second_material,"explicit_surface_override",48U,surface_config);
+        ok &= expect(explicitly_mapped.ok &&
+                     explicitly_mapped.object_category==colgen::ObjectCategory::Fence,
+                     "Object category is retained as separate descriptive metadata");
+        if (explicitly_mapped.ok) {
+            const auto mapped_readback=colgen::col::read_col_buffer(
+                explicitly_mapped.col_bytes.data(),explicitly_mapped.col_bytes.size());
+            ok &= expect(mapped_readback.ok && mapped_readback.model.faces.size()==1U &&
+                         mapped_readback.model.faces[0].surface.material==
+                             static_cast<std::uint8_t>(colgen::GtaPhysicalSurfaceId::MetalGate),
+                         "Explicit RenderWare material override maps to a GTA physical surface ID");
+        }
     }
 
     const Bytes tiny_triangle = make_dff(false, 0U, false, false, true);
