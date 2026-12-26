@@ -166,6 +166,50 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(0, self.run_merge())
         self.assertEqual(first, self.output_path.read_bytes())
 
+    def test_gate_001_required_stages_match_unified_contract(self):
+        self.assertEqual(
+            ("dff_intake", "col3_generation", "col3_readback", "independent_dff",
+             "independent_col3", "android_runtime", "android_dff_parity"),
+            merge.REQUIRED_STAGES,
+        )
+
+    def test_gate_006_host_android_commit_mismatch_fails(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["engine"]["commit"] = "different-commit"
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("FAIL", result["release_gate"]["status"])
+        self.assertTrue(any(x["code"] == "DIFF_ANDROID_COMMIT_PARITY" for x in result["differences"]))
+
+    def test_gate_007_host_android_fixture_mismatch_fails(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["fixture"]["sha256"] = "b" * 64
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("FAIL", result["release_gate"]["status"])
+        self.assertTrue(any(x["code"] == "DIFF_FIXTURE_IDENTITY" for x in result["differences"]))
+
+    def test_gate_008_missing_required_stage_is_not_run_and_blocks(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        host["stages"].pop("independent_dff")
+        self.write_reports(host, json.loads(self.android_path.read_text()))
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
+    def test_gate_009_no_fixture_evidence_remains_blocked(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        for report in (host, android):
+            report["fixture"]["sha256"] = ""
+            report["stages"]["dff_intake"] = {"status": "BLOCKED"}
+        self.write_reports(host, android)
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
     def test_unknown_schema_is_rejected(self):
         android = json.loads(self.android_path.read_text(encoding="utf-8"))
         android["schema"] = "colgen.verification.v999"
