@@ -4,13 +4,14 @@ on:
   push:
     branches:
       - main
-      - develop
+      - development
       - "m1/**"
       - foundation/bootstrap
   pull_request:
     branches:
       - main
-      - develop
+      - development
+      - foundation/bootstrap
   workflow_dispatch:
 
 permissions:
@@ -66,12 +67,23 @@ jobs:
       - name: Assemble debug APK
         run: gradle --no-daemon --console=plain :app:assembleDebug --stacktrace
 
-      - name: Verify debug APK
+      - name: Verify ARM64 JNI library inside APK
         shell: bash
         run: |
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "${APK_PATH}"
+          ARM64_LIBRARY="${RUNNER_TEMP}/libcolgen_jni-arm64.so"
+          unzip -p "${APK_PATH}" lib/arm64-v8a/libcolgen_jni.so > "${ARM64_LIBRARY}"
+          test -s "${ARM64_LIBRARY}"
+          readelf -h "${ARM64_LIBRARY}" | tee "${RUNNER_TEMP}/arm64-elf-header.txt"
+          grep -Eq 'Machine:.*AArch64' "${RUNNER_TEMP}/arm64-elf-header.txt"
+
+      - name: Verify debug APK signature and metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "${APK_PATH}"
           "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "${APK_PATH}" | sed -n '1,8p'
           sha256sum "${APK_PATH}"
@@ -84,3 +96,96 @@ jobs:
           name: ColGenerator-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  android-instrumented:
+    name: Android JNI instrumentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
+
+      - name: Run instrumentation tests on Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 4
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
+          script: |
+            set -euo pipefail
+            adb devices -l
+            DEVICE_ABI="$(adb -e shell getprop ro.product.cpu.abi | tr -d '\r')"
+            echo "Android emulator ABI: ${DEVICE_ABI}"
+            test "${DEVICE_ABI}" = "x86_64"
+            gradle --no-daemon --console=plain :app:connectedDebugAndroidTest --stacktrace
+
+  arm64-jni-host:
+    name: AArch64 JNI host runtime
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Confirm ARM64 runner architecture
+        run: |
+          test "$(uname -m)" = "aarch64"
+          uname -a
+
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Build and run JNI shared library on ARM64 JVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/jni-lib" "${RUNNER_TEMP}/jni-classes"
+          c++ -std=c++20 -O2 -fPIC -shared -Wall -Wextra -Wpedantic -DCOLGEN_JNI_HOST_TESTING \
+            -I"${JAVA_HOME}/include" \
+            -I"${JAVA_HOME}/include/linux" \
+            -Inative-engine/include \
+            native-bridge/src/main/cpp/colgen_jni.cpp \
+            native-engine/src/geom/geometry_reconstruction.cpp \
+            native-engine/src/spatial/structural_analysis.cpp \
+            -o "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so"
+          readelf -h "${RUNNER_TEMP}/jni-lib/libcolgen_jni.so" | tee "${RUNNER_TEMP}/jni-host-elf-header.txt"
+          grep -Eq 'Machine:.*AArch64' "${RUNNER_TEMP}/jni-host-elf-header.txt"
+          javac -d "${RUNNER_TEMP}/jni-classes" \
+            ci/jni-host-test/src/com/colgenerator/nativebridge/NativeEngineBridge.java
+          java -Djava.library.path="${RUNNER_TEMP}/jni-lib" \
+            -cp "${RUNNER_TEMP}/jni-classes" \
+            com.colgenerator.nativebridge.NativeEngineBridge
