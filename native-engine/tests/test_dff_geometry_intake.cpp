@@ -18,11 +18,14 @@ Bytes make_fixture() {
     Bytes fs; u32(fs,1U);
     for(float v:{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F}) f32(fs,v);
     u32(fs,0xffffffffU); u32(fs,0U);
-    Bytes gs; u16(gs,0U); gs.push_back(0U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
+    Bytes gs; u16(gs,0x0cU); gs.push_back(1U); gs.push_back(0U); u32(gs,1U); u32(gs,3U); u32(gs,1U);
+    for(std::uint8_t v:{255U,128U,64U,255U, 10U,20U,30U,255U, 1U,2U,3U,255U}) gs.push_back(v);
+    for(float v:{0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
     u16(gs,1U); u16(gs,0U); u16(gs,0U); u16(gs,2U);
     for(float v:{0.F,0.F,0.F,1.F}) f32(gs,v);
-    u32(gs,1U); u32(gs,0U);
+    u32(gs,1U); u32(gs,1U);
     for(float v:{0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,0.F}) f32(gs,v);
+    for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
     u32(ms,0U); u32(ms,0U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
     Bytes mls; u32(mls,1U); u32(mls,0xffffffffU);
@@ -81,6 +84,17 @@ int main() {
         ok &= expect(g.triangle_material_indices.size() == 2U &&
             g.triangle_material_indices[0] == 0U && g.triangle_material_indices[1] == 1U,
             "Per-Geometry material definitions receive distinct source-wide identities");
+        ok &= expect(g.normals.size() == 6U && g.normals[0].z == 1.0 &&
+            g.normals[5].z == 1.0, "Decoded morph-target normals are retained");
+        ok &= expect(g.uv_sets.size() == 2U && g.uv_sets[0].size() == 6U &&
+            g.uv_sets[1].size() == 6U && g.uv_sets[0][2] == 1.0F &&
+            g.geometries[1].first_uv_set == 1U,
+            "UV sets and their per-Geometry ranges are retained");
+        ok &= expect(g.vertex_colors_rgba.size() == 24U &&
+            g.vertex_colors_rgba[0] == 255U && g.vertex_colors_rgba[5] == 20U &&
+            g.geometries[1].first_color_byte == 12U &&
+            g.geometries[1].color_byte_count == 12U,
+            "Prelight colors and their per-Geometry byte ranges are retained");
         ok &= expect(g.frames.size()==1U && g.frames[0].local_transform.m[12]==4.0 && g.frames[0].local_transform.m[13]==5.0 && g.frames[0].local_transform.m[14]==6.0,"Frame local transform is retained without applying it to source vertices");
     }
     const Bytes invalid{0U,1U,2U};
