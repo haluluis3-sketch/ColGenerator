@@ -117,6 +117,30 @@ void test_collision_face_crossing_opening_is_rejected() {
     assert(!result.passed);
     assert(result.violations.size() == 1u);
     assert(result.violations.front().blocking_primitive_type == "FACE");
+    assert(result.diagnostics.errors.front().cause.find("index=0") != std::string::npos);
+}
+
+void test_nested_disconnected_surfaces_are_not_inferred_as_apertures() {
+    colgen::CanonicalGeometry input{};
+    input.model_name = "nested_disconnected_surfaces";
+    input.geometry_kind = colgen::GeometryKind::StandardGeometry;
+    input.vertices = {
+        {-2.0, 0.0, -2.0}, {2.0, 0.0, -2.0},
+        {2.0, 0.0, 2.0}, {-2.0, 0.0, 2.0},
+        {-1.0, 0.0, -1.0}, {1.0, 0.0, -1.0},
+        {1.0, 0.0, 1.0}, {-1.0, 0.0, 1.0}
+    };
+    input.triangles = {
+        {0u, 1u, 2u}, {0u, 2u, 3u},
+        {4u, 5u, 6u}, {4u, 6u, 7u}
+    };
+    input.triangle_component_ids.assign(input.triangles.size(), 0u);
+    const auto reconstruction = colgen::geom::reconstruct_geometry(input);
+    assert(reconstruction.reconstructed_ok);
+    const auto analysis =
+        colgen::spatial::analyze_structural_geometry(reconstruction.geometry);
+    assert(analysis.ok);
+    assert(analysis.protected_regions.empty());
 }
 
 void test_open_collision_model_passes_and_invalid_input_fails() {
@@ -264,6 +288,7 @@ int main() {
     test_box_and_sphere_cannot_occupy_opening();
     test_collision_face_crossing_opening_is_rejected();
     test_face_probe_margin_is_respected();
+    test_nested_disconnected_surfaces_are_not_inferred_as_apertures();
     test_basic_collision_generator_enforces_detected_opening();
     test_open_collision_model_passes_and_invalid_input_fails();
     return 0;
