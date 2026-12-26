@@ -15,6 +15,8 @@ constexpr std::uint32_t kGeometry = 15U;
 constexpr std::uint32_t kGeometryList = 26U;
 constexpr std::uint32_t kExtension = 3U;
 constexpr std::uint32_t kSkinPlugin = 0x116U;
+constexpr std::size_t kMaxSourceVertices = 2'000'000U;
+constexpr std::size_t kMaxSourceTriangles = 4'000'000U;
 
 std::uint32_t normalized_rw_version(std::uint32_t library_id) noexcept {
     if ((library_id & 0xFFFF0000U) != 0U) {
@@ -151,11 +153,14 @@ DffGeometryIntakeResult intake_dff_geometry(
         if (triangles.empty() || bindings.size() != triangles.size()) {
             return fail("Geometry triangle topology and material bindings are incomplete.");
         }
-        if (canonical.vertices.size() > std::numeric_limits<std::uint32_t>::max() -
-                                           data.vertex_count ||
-            canonical.triangles.size() > std::numeric_limits<std::uint32_t>::max() -
-                                            triangles.size()) {
-            return fail("DFF intake index ranges exceed the 32-bit identity contract.");
+        if (canonical.vertices.size() > kMaxSourceVertices - data.vertex_count ||
+            canonical.triangles.size() > kMaxSourceTriangles - triangles.size() ||
+            canonical.vertices.size() > std::numeric_limits<std::uint32_t>::max() - data.vertex_count ||
+            canonical.triangles.size() > std::numeric_limits<std::uint32_t>::max() - triangles.size() ||
+            canonical.uv_sets.size() > std::numeric_limits<std::uint32_t>::max() - data.uv_sets.size() ||
+            canonical.vertex_colors_rgba.size() > std::numeric_limits<std::uint32_t>::max() -
+                                                       data.vertex_colors_rgba.size()) {
+            return fail("Combined DFF source arrays exceed configured intake or 32-bit identity limits.");
         }
 
         GeometryRef identity{};
