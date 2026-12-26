@@ -76,9 +76,32 @@ Bytes geometry(bool invalid_triangle_material = false, bool invalid_material_ref
     append(geometry_payload, chunk(3U, extension_payload));
     return chunk(15U, geometry_payload);
 }
+Bytes light_chunk() {
+    Bytes light_struct;
+    f32(light_struct, 200.F);
+    f32(light_struct, 1.F); f32(light_struct, 1.F); f32(light_struct, 1.F);
+    f32(light_struct, 0.F);
+    u32(light_struct, 0x00800003U);
+    Bytes light_payload;
+    append(light_payload, chunk(1U, light_struct));
+    append(light_payload, chunk(3U, {}));
+    return chunk(18U, light_payload);
+}
+Bytes camera_chunk() {
+    Bytes camera_struct;
+    f32(camera_struct, 1.F); f32(camera_struct, 1.F);
+    f32(camera_struct, 0.F); f32(camera_struct, 0.F);
+    f32(camera_struct, 0.1F); f32(camera_struct, 1000.F); f32(camera_struct, 5.F);
+    u32(camera_struct, 1U);
+    Bytes camera_payload;
+    append(camera_payload, chunk(1U, camera_struct));
+    append(camera_payload, chunk(3U, {}));
+    return chunk(5U, camera_payload);
+}
 Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
                  bool invalid_triangle_material = false, bool invalid_material_reference = false,
-                 bool invalid_bin_mesh_material = false) {
+                 bool invalid_bin_mesh_material = false, std::uint32_t light_count = 0U,
+                 std::uint32_t camera_count = 0U, bool bad_attachment_frame = false) {
     Bytes frame_struct;
     u32(frame_struct, 2U);
     append(frame_struct, frame(cycle ? 1 : -1));
@@ -95,12 +118,25 @@ Bytes make_clump(bool cycle = false, bool bad_atomic_frame = false,
     u32(atomic_struct, 0U); u32(atomic_struct, 0U); u32(atomic_struct, 0U);
 
     Bytes clump_struct;
-    u32(clump_struct, 1U); u32(clump_struct, 0U); u32(clump_struct, 0U);
+    u32(clump_struct, 1U); u32(clump_struct, light_count); u32(clump_struct, camera_count);
     Bytes clump_payload;
     append(clump_payload, chunk(1U, clump_struct));
     append(clump_payload, chunk(14U, chunk(1U, frame_struct)));
     append(clump_payload, chunk(26U, geometry_list_payload));
     append(clump_payload, chunk(20U, chunk(1U, atomic_struct)));
+    for (std::uint32_t i = 0; i < light_count; ++i) {
+        Bytes frame_reference;
+        u32(frame_reference, bad_attachment_frame ? 8U : 1U);
+        append(clump_payload, chunk(1U, frame_reference));
+        append(clump_payload, light_chunk());
+    }
+    for (std::uint32_t i = 0; i < camera_count; ++i) {
+        Bytes frame_reference;
+        u32(frame_reference, bad_attachment_frame ? 8U : 0U);
+        append(clump_payload, chunk(1U, frame_reference));
+        append(clump_payload, camera_chunk());
+    }
+    append(clump_payload, chunk(3U, {}));
     return chunk(16U, clump_payload);
 }
 }
@@ -188,6 +224,48 @@ int main() {
             bad_bin_mesh_material_tree.roots.front(), bad_bin_mesh_material);
         ok &= expect(result.error == colgen::dff::DocumentError::MaterialIndexOutOfRange,
                      "BinMesh split material index outside MaterialList is rejected");
+    }
+
+    const Bytes attached_objects = make_clump(false, false, false, false, false, 2U, 1U);
+    const auto attached_tree = colgen::dff::parse_dff_chunks(attached_objects);
+    if (attached_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(attached_tree.roots.front(), attached_objects);
+        ok &= expect(result.ok(), "Clump with counted light and camera frame attachments decodes");
+        if (result.ok()) {
+            ok &= expect(result.document.light_frame_indices.size() == 2U &&
+                         result.document.light_frame_indices[0] == 1U &&
+                         result.document.light_frame_indices[1] == 1U,
+                         "light frame references are retained and range-checked");
+            ok &= expect(result.document.camera_frame_indices.size() == 1U &&
+                         result.document.camera_frame_indices[0] == 0U,
+                         "camera frame reference is retained and range-checked");
+        }
+    } else {
+        ok &= expect(false, "synthetic clump with light/camera chunks parses recursively");
+    }
+
+    const Bytes bad_light_frame = make_clump(false, false, false, false, false, 1U, 0U, true);
+    const auto bad_light_tree = colgen::dff::parse_dff_chunks(bad_light_frame);
+    if (bad_light_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(bad_light_tree.roots.front(), bad_light_frame);
+        ok &= expect(result.error == colgen::dff::DocumentError::ClumpObjectFrameOutOfRange,
+                     "light frame reference outside FrameList is rejected");
+    }
+
+    const Bytes unexpected_clump_child = [&] {
+        Bytes malformed = make_clump();
+        // Insert an uncounted 4-byte STRUCT before the trailing clump extension.
+        const Bytes extra = chunk(1U, Bytes{0U, 0U, 0U, 0U});
+        malformed.insert(malformed.end() - 12, extra.begin(), extra.end());
+        const std::uint32_t new_size = static_cast<std::uint32_t>(malformed.size() - 12U);
+        for (unsigned i = 0; i < 4U; ++i) malformed[4U + i] = static_cast<std::uint8_t>(new_size >> (i * 8U));
+        return malformed;
+    }();
+    const auto unexpected_tree = colgen::dff::parse_dff_chunks(unexpected_clump_child);
+    if (unexpected_tree.ok()) {
+        const auto result = colgen::dff::decode_dff_document(unexpected_tree.roots.front(), unexpected_clump_child);
+        ok &= expect(result.error == colgen::dff::DocumentError::InvalidClumpObjectSequence,
+                     "uncounted STRUCT child after declared objects is rejected");
     }
 
     if (!ok) return EXIT_FAILURE;
