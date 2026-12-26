@@ -150,8 +150,6 @@ ParseResult parse_dff_chunks(std::span<const std::uint8_t> bytes, const ParseLim
 namespace {
 
 constexpr std::uint32_t kChunkStruct = 1U;
-constexpr std::uint32_t kChunkGeometry = 15U;
-constexpr std::uint32_t kChunkExtension = 3U;
 constexpr std::uint32_t kChunkBinMesh = 0x50EU;
 constexpr std::uint16_t kFlagTextured = 0x04U;
 constexpr std::uint16_t kFlagPrelit = 0x08U;
