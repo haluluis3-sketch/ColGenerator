@@ -18,7 +18,8 @@ void u32(Bytes& o, std::uint32_t v) { for (unsigned i=0;i<4U;++i) o.push_back(st
 void f32(Bytes& o, float v) { u32(o, std::bit_cast<std::uint32_t>(v)); }
 Bytes chunk(std::uint32_t type, const Bytes& p) { Bytes o; u32(o,type); u32(o,static_cast<std::uint32_t>(p.size())); u32(o,0x1803ffffU); o.insert(o.end(),p.begin(),p.end()); return o; }
 void append(Bytes& o,const Bytes& v) { o.insert(o.end(),v.begin(),v.end()); }
-Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
+Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false,
+                   std::uint32_t textured_marker = 1U) {
     Bytes fs; u32(fs,1U);
     std::array<float,12> frame_values{1.F,0.F,0.F,0.F,1.F,0.F,0.F,0.F,1.F,4.F,5.F,6.F};
     if(nonfinite_frame) frame_values[0]=std::numeric_limits<float>::quiet_NaN();
@@ -35,7 +36,7 @@ Bytes make_fixture(bool include_normals = true, bool nonfinite_frame = false) {
         for(float v:{0.F,0.F,1.F,0.F,0.F,1.F,0.F,0.F,1.F}) f32(gs,v);
     }
     Bytes ms; u32(ms,0U); for(unsigned i=0;i<4U;++i) ms.push_back(255U);
-    u32(ms,0x77U); u32(ms,1U); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
+    u32(ms,0x77U); u32(ms,textured_marker); f32(ms,1.F); f32(ms,1.F); f32(ms,1.F);
 
     const auto make_rw_string = [](const std::string& value) {
         Bytes payload(value.begin(), value.end());
@@ -293,6 +294,16 @@ int main() {
         }
         ok &= expect(normals_match,"Every morph-target normal component exactly matches decoder output");
     }
+    const auto marker_without_texture = colgen::dff::intake_dff_geometry(
+        make_fixture(true, false, 0U), "marker_without_texture.dff");
+    ok &= expect(!marker_without_texture.ok,
+        "Material STRUCT textured marker 0 cannot coexist with a TEXTURE child");
+
+    const auto invalid_texture_marker = colgen::dff::intake_dff_geometry(
+        make_fixture(true, false, 2U), "invalid_texture_marker.dff");
+    ok &= expect(!invalid_texture_marker.ok,
+        "Material STRUCT textured marker must be boolean");
+
     const auto no_normal_bytes=make_fixture(false);
     const auto no_normals=colgen::dff::intake_dff_geometry(no_normal_bytes,"no_normals.dff");
     ok &= expect(no_normals.ok && no_normals.source!=nullptr,
