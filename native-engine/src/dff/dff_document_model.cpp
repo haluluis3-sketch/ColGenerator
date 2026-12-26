@@ -126,7 +126,7 @@ bool read_material(const Chunk& chunk, std::span<const std::uint8_t> bytes, Mate
 }
 
 bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uint8_t> bytes,
-                           std::size_t limit, std::vector<Material>& output,
+                           std::size_t limit, GeometryDocument& output,
                            DocumentError& error, std::size_t& error_offset) {
     bool duplicate = false;
     const Chunk* list = unique_child(geometry_chunk, kMaterialList, duplicate);
@@ -168,7 +168,9 @@ bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uin
         return false;
     }
 
-    output.reserve(count);
+    output.materials.reserve(count);
+    output.material_definitions.reserve(count);
+    output.material_definition_for_slot.reserve(count);
     std::size_t new_material_cursor = 0;
     for (std::uint32_t slot = 0; slot < count; ++slot) {
         std::int32_t reference = 0;
@@ -189,15 +191,21 @@ bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uin
                 error_offset = material_chunks[new_material_cursor]->header_offset;
                 return false;
             }
-            output.push_back(material);
+            const auto definition_index = static_cast<std::uint32_t>(output.material_definitions.size());
+            output.material_definitions.push_back(material);
+            output.material_definition_for_slot.push_back(definition_index);
+            output.materials.push_back(material);
             ++new_material_cursor;
         } else {
-            if (reference < 0 || static_cast<std::size_t>(reference) >= output.size()) {
+            if (reference < 0 || static_cast<std::size_t>(reference) >= output.materials.size()) {
                 error = DocumentError::MaterialReferenceOutOfRange;
                 error_offset = structure->header_offset;
                 return false;
             }
-            output.push_back(output[static_cast<std::size_t>(reference)]);
+            const std::uint32_t canonical_definition =
+                output.material_definition_for_slot[static_cast<std::size_t>(reference)];
+            output.material_definition_for_slot.push_back(canonical_definition);
+            output.materials.push_back(output.material_definitions[canonical_definition]);
         }
     }
     if (new_material_cursor != material_chunks.size()) {
@@ -208,20 +216,26 @@ bool resolve_material_list(const Chunk& geometry_chunk, std::span<const std::uin
     return true;
 }
 
-bool validate_geometry_materials(const GeometryDocument& geometry, std::size_t& bad_material) {
-    const auto valid = [&](std::uint32_t index) {
-        if (index < geometry.materials.size()) return true;
-        bad_material = index;
-        return false;
+bool bind_geometry_materials(GeometryDocument& geometry, std::size_t& bad_material) {
+    const auto bind = [&](std::uint32_t slot, std::vector<MaterialBinding>& output) {
+        if (slot >= geometry.material_definition_for_slot.size()) {
+            bad_material = slot;
+            return false;
+        }
+        output.push_back(MaterialBinding{slot, geometry.material_definition_for_slot[slot]});
+        return true;
     };
+    geometry.struct_triangle_material_bindings.reserve(geometry.data.struct_triangles.size());
     for (const MeshTriangle& triangle : geometry.data.struct_triangles) {
-        if (!valid(triangle.material_index)) return false;
+        if (!bind(triangle.material_index, geometry.struct_triangle_material_bindings)) return false;
     }
+    geometry.bin_mesh_split_material_bindings.reserve(geometry.data.bin_mesh_splits.size());
     for (const MeshSplit& split : geometry.data.bin_mesh_splits) {
-        if (!valid(split.material_index)) return false;
+        if (!bind(split.material_index, geometry.bin_mesh_split_material_bindings)) return false;
     }
+    geometry.bin_mesh_triangle_material_bindings.reserve(geometry.data.bin_mesh_triangles.size());
     for (const MeshTriangle& triangle : geometry.data.bin_mesh_triangles) {
-        if (!valid(triangle.material_index)) return false;
+        if (!bind(triangle.material_index, geometry.bin_mesh_triangle_material_bindings)) return false;
     }
     return true;
 }
@@ -346,11 +360,11 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         DocumentError material_error = DocumentError::None;
         std::size_t material_error_offset = geometry_chunk->header_offset;
         if (!resolve_material_list(*geometry_chunk, bytes, document_limits.max_materials_per_geometry,
-                                   geometry.materials, material_error, material_error_offset)) {
+                                   geometry, material_error, material_error_offset)) {
             return fail(material_error, material_error_offset, "GEOMETRY MaterialList could not be resolved.");
         }
         std::size_t bad_material = 0;
-        if (!validate_geometry_materials(geometry, bad_material)) {
+        if (!bind_geometry_materials(geometry, bad_material)) {
             return fail(DocumentError::MaterialIndexOutOfRange, geometry_chunk->header_offset,
                         "GEOMETRY triangle or BinMesh split references a missing material slot.");
         }
