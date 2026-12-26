@@ -69,6 +69,31 @@ int main() {
     if(result.ok && result.source) {
         const auto& source=*result.source;
         const auto& g=source.geometry();
+
+        bool geometry_offsets_match = parsed.ok() && clump != nullptr;
+        const colgen::dff::Chunk* source_geometry_list = nullptr;
+        if (geometry_offsets_match) {
+            for (const auto& child : clump->children) {
+                if (child.type == 26U) {
+                    if (source_geometry_list != nullptr) geometry_offsets_match = false;
+                    source_geometry_list = &child;
+                }
+            }
+            geometry_offsets_match = geometry_offsets_match && source_geometry_list != nullptr;
+        }
+        std::vector<const colgen::dff::Chunk*> source_geometry_chunks;
+        if (geometry_offsets_match) {
+            for (const auto& child : source_geometry_list->children) {
+                if (child.type == 15U) source_geometry_chunks.push_back(&child);
+            }
+            geometry_offsets_match = source_geometry_chunks.size() == g.geometries.size();
+        }
+        for (std::size_t i = 0; geometry_offsets_match && i < source_geometry_chunks.size(); ++i) {
+            geometry_offsets_match =
+                g.geometries[i].source_chunk_offset == source_geometry_chunks[i]->header_offset;
+        }
+        ok &= expect(geometry_offsets_match,
+            "Every canonical Geometry source offset matches its original DFF chunk header offset");
         ok &= expect(source.descriptor().source_content_sha256==colgen::geometry::compute_sha256_hex(bytes.data(),bytes.size()),"source SHA-256 is computed from exact input bytes");
         ok &= expect(source.descriptor().source_byte_size==bytes.size(),"source byte size is exact");
         ok &= expect(g.geometries.size()==2U && g.geometries[0].geometry_index==0U &&
@@ -160,6 +185,23 @@ int main() {
             g.frames[0].source_transform_bits[9] == std::bit_cast<std::uint32_t>(4.0F) &&
             g.frames[0].source_transform_finite,
             "Frame local transform, exact float bits, and flags are retained without applying them to source vertices");
+
+        bool all_frame_bits_match = decoded.ok() && decoded.document.frames.size() == g.frames.size();
+        if (all_frame_bits_match) {
+            const auto& frame = decoded.document.frames[0];
+            const std::array<float, 12> raw_values{
+                frame.right[0], frame.right[1], frame.right[2],
+                frame.up[0], frame.up[1], frame.up[2],
+                frame.at[0], frame.at[1], frame.at[2],
+                frame.position[0], frame.position[1], frame.position[2]
+            };
+            for (std::size_t i = 0; i < raw_values.size(); ++i) {
+                all_frame_bits_match = all_frame_bits_match &&
+                    g.frames[0].source_transform_bits[i] == std::bit_cast<std::uint32_t>(raw_values[i]);
+            }
+        }
+        ok &= expect(all_frame_bits_match,
+            "All twelve source Frame float32 components preserve their exact bit patterns");
         ok &= expect(g.frames.size()==1U && g.atomics.size()==3U &&
             result.geometry_count==2U && result.atomic_count==3U,
             "M1 SourceGeometry is the sole immutable owner of Frame and Atomic scene identity");
