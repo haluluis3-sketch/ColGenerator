@@ -20,6 +20,9 @@ constexpr std::uint32_t kSkinPlugin = 0x116U;
 constexpr std::size_t kMaxSourceVertices = 2'000'000U;
 constexpr std::size_t kMaxSourceTriangles = 4'000'000U;
 constexpr std::size_t kMaxSourceBinMeshIndices = 12'000'000U;
+constexpr std::size_t kMaxSourceBinMeshSplits = 1'000'000U;
+constexpr std::size_t kMaxSourceMaterialDefinitions = 1'000'000U;
+constexpr std::size_t kMaxSourceMaterialSlots = 2'000'000U;
 
 std::uint32_t normalized_rw_version(std::uint32_t library_id) noexcept {
     if ((library_id & 0xFFFF0000U) != 0U) {
@@ -455,6 +458,14 @@ DffGeometryIntakeResult intake_dff_geometry(
             data.bin_mesh_triangles.size() > kMaxSourceTriangles ||
             canonical.source_struct_triangles.size() > kMaxSourceTriangles - data.struct_triangles.size() ||
             canonical.source_bin_mesh_triangles.size() > kMaxSourceTriangles - data.bin_mesh_triangles.size() ||
+            data.bin_mesh_splits.size() > kMaxSourceBinMeshSplits ||
+            canonical.bin_mesh_splits.size() > kMaxSourceBinMeshSplits - data.bin_mesh_splits.size() ||
+            geometry.material_definitions.size() > kMaxSourceMaterialDefinitions ||
+            canonical.materials.size() > kMaxSourceMaterialDefinitions -
+                                             geometry.material_definitions.size() ||
+            geometry.material_definition_for_slot.size() > kMaxSourceMaterialSlots ||
+            canonical.material_slot_to_definition.size() > kMaxSourceMaterialSlots -
+                                                               geometry.material_definition_for_slot.size() ||
             data.bin_mesh_splits.size() > std::numeric_limits<std::uint32_t>::max() ||
             canonical.bin_mesh_splits.size() > std::numeric_limits<std::uint32_t>::max() -
                                                    data.bin_mesh_splits.size() ||
