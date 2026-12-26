@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cmath>
+#include <iostream>
 
 #include "colgen/basic_collision_generator.hpp"
 #include "colgen/geometry_reconstruction.hpp"
@@ -157,12 +158,12 @@ void test_sphere_primitive_roundtrip() {
     if (!out.ok) {
         for (const auto& error : out.diagnostics.errors) {
             std::cerr << "SPHERE DIAG: " << error.error_id << " | "
-                      << error.message << " | " << error.technical_cause << '\\n';
+                      << error.technical_cause << " | " << error.recovery_recommendation << '\n';
         }
         std::cerr << "SPHERE METRICS: components=" << g.topology.connected_component_count
                   << " triangles=" << g.triangles.size()
                   << " material_metadata=" << g.triangle_material_indices.size()
-                  << " component_metadata=" << g.triangle_component_ids.size() << '\\n';
+                  << " component_metadata=" << g.triangle_component_ids.size() << '\n';
     }
     assert(out.ok);
     assert(out.generated_spheres == 1u);
