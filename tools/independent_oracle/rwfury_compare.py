@@ -174,6 +174,25 @@ def combine_diagnostics(
     return combined
 
 
+def verify_processing_config(value: Any) -> tuple[str, str | None]:
+    if not isinstance(value, dict):
+        return "NOT_VERIFIED", None
+    raw = value.get("canonical_json")
+    digest = value.get("sha256")
+    if not isinstance(raw, str) or not raw or not isinstance(digest, str):
+        return "NOT_VERIFIED", None
+    if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+        return "FAIL", digest
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return "FAIL", digest
+    if not isinstance(parsed, dict):
+        return "FAIL", digest
+    actual = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return ("PASS", digest) if actual == digest else ("FAIL", digest)
+
+
 def compute_execution_identity(
     schema: str, fixture_sha256: str, col3_sha256: str, cpp_commit: str,
     processing_config_sha256: str,
@@ -584,16 +603,7 @@ def main() -> int:
     col3_sha = hashlib.sha256(col3_bytes).hexdigest()
     cpp_commit = str(report.get("engine", {}).get("commit", ""))
     processing_config = report.get("processing_config", {})
-    processing_config_json = processing_config.get("canonical_json") if isinstance(processing_config, dict) else None
-    processing_config_sha256 = processing_config.get("sha256") if isinstance(processing_config, dict) else None
-    provenance_status = "NOT_VERIFIED"
-    if isinstance(processing_config_json, str) and isinstance(processing_config_sha256, str):
-        try:
-            json.loads(processing_config_json)
-            actual_config_sha256 = hashlib.sha256(processing_config_json.encode("utf-8")).hexdigest()
-            provenance_status = "PASS" if actual_config_sha256 == processing_config_sha256 else "FAIL"
-        except (TypeError, ValueError):
-            provenance_status = "FAIL"
+    provenance_status, processing_config_sha256 = verify_processing_config(processing_config)
     execution_id = compute_execution_identity(
         VERIFICATION_CONTRACT["schema"], source_sha, col3_sha, cpp_commit,
         processing_config_sha256 if provenance_status == "PASS" else "",

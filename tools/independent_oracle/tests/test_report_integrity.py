@@ -80,6 +80,14 @@ class FloatComparisonTests(unittest.TestCase):
         diff.raw_float32_bits("$.frame", [negative_zero], [0.0])
         self.assertEqual("MISMATCH", diff.field_coverage[-1]["status"])
 
+    def test_processing_config_verification_states(self):
+        config_json = json.dumps({"x": 1}, separators=(",", ":"))
+        digest = __import__("hashlib").sha256(config_json.encode("utf-8")).hexdigest()
+        self.assertEqual(("PASS", digest), compare.verify_processing_config({"canonical_json": config_json, "sha256": digest}))
+        self.assertEqual(("FAIL", "0" * 64), compare.verify_processing_config({"canonical_json": config_json, "sha256": "0" * 64}))
+        self.assertEqual(("NOT_VERIFIED", None), compare.verify_processing_config({}))
+        self.assertEqual(("FAIL", "Z" * 64), compare.verify_processing_config({"canonical_json": config_json, "sha256": "Z" * 64}))
+
     def test_processing_config_identity_is_deterministic(self):
         config = {"a": 1, "b": 2}
         canonical = json.dumps(config, sort_keys=True, separators=(",", ":"))
