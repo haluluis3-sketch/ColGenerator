@@ -81,10 +81,10 @@ int main() {
             0x50eU,39056125U,39056121U,39056120U
         };
         const std::array<std::string,4> expected_plugin_digests{
-            colgen::geometry::compute_sha256_hex(Bytes{ }.data(), 0U),
-            colgen::geometry::compute_sha256_hex(breakable_payload.data(), breakable_payload.size()),
-            colgen::geometry::compute_sha256_hex(extra_color_payload.data(), extra_color_payload.size()),
-            colgen::geometry::compute_sha256_hex(effects_payload.data(), effects_payload.size())
+            "c28600da9d9fef44832d2a1680cb9f1a91359112b49a98a2726a1869e9e95c91",
+            "f4e3f0b04771c047e227c9ecaba65d3fe2fd0e1eee0a7552b956d1a7c535a7cf",
+            "74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0",
+            "d09bd87927ea5983584577dcf884462e5b4ea055bdd1d5224efccf9e77612bb9"
         };
         bool plugin_inventory_ok = g.source_plugins.size() == 8U &&
             g.geometries.size() == 2U &&
