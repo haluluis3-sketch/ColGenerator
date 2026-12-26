@@ -61,9 +61,26 @@ Bytes light_chunk() {
 
 Bytes make_dff(bool barrio3b_light_frame_regression = false,
                std::uint32_t atomic_frame_index = 0U,
-               bool repeated_atomic = false) {
+               bool repeated_atomic = false,
+               bool nested_rotated_frame = false) {
     Bytes frame_struct;
-    if (barrio3b_light_frame_regression) {
+    if (nested_rotated_frame) {
+        // Parent rotates +90 degrees around Z and translates +10 on X.
+        // Child translates +5 on its local Y axis. The Atomic references
+        // the child, so the expected world-space triangle bounds are
+        // X=[4,5], Y=[0,1].
+        u32(frame_struct, 2U);
+        for (float value : {0.F,1.F,0.F, -1.F,0.F,0.F, 0.F,0.F,1.F, 10.F,0.F,0.F}) {
+            f32(frame_struct, value);
+        }
+        u32(frame_struct, 0xffffffffU);
+        u32(frame_struct, 0U);
+        for (float value : {1.F,0.F,0.F, 0.F,1.F,0.F, 0.F,0.F,1.F, 0.F,5.F,0.F}) {
+            f32(frame_struct, value);
+        }
+        u32(frame_struct, 0U);
+        u32(frame_struct, 0U);
+    } else if (barrio3b_light_frame_regression) {
         // Reduced FrameList/Light structure from barrio3b_lae.dff. The frame
         // records use the source file's raw position bit patterns.
         u32(frame_struct, 3U);
@@ -214,6 +231,25 @@ int main() {
         ok &= expect(repeated_readback.ok && repeated_readback.model.bounds_min.x > 9.9F &&
                      repeated_readback.model.bounds_max.x > 20.9F,
                      "Repeated Geometry references are transformed independently and both instances reach COL");
+    }
+
+    const Bytes nested_rotated_frame = make_dff(false, 1U, false, true);
+    const auto nested_rotated_generated = colgen::dff::generate_col_from_dff(
+        nested_rotated_frame, "nested_rotated_frame", 45U);
+    ok &= expect(nested_rotated_generated.ok, nested_rotated_generated.error.c_str());
+    if (nested_rotated_generated.ok) {
+        const auto nested_readback = colgen::col::read_col_buffer(
+            nested_rotated_generated.col_bytes.data(), nested_rotated_generated.col_bytes.size());
+        ok &= expect(nested_readback.ok &&
+                     nested_readback.model.bounds_min.x > 3.99F &&
+                     nested_readback.model.bounds_min.x < 4.01F &&
+                     nested_readback.model.bounds_max.x > 4.99F &&
+                     nested_readback.model.bounds_max.x < 5.01F &&
+                     nested_readback.model.bounds_min.y > -0.01F &&
+                     nested_readback.model.bounds_min.y < 0.01F &&
+                     nested_readback.model.bounds_max.y > 0.99F &&
+                     nested_readback.model.bounds_max.y < 1.01F,
+                     "Nested Frame parent rotation and child translation compose into the expected world-space bounds");
     }
 
     const Bytes barrio3b_reduced = make_dff(true, 0U);
