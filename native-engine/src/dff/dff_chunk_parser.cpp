@@ -481,6 +481,7 @@ GeometryResult decode_geometry(const Chunk& geometry_chunk,
                                        "BinMesh split index count is invalid.");
             }
             declared_indices += index_count;
+            split.declared_index_count = index_count;
 
             if (geometry.bin_mesh_indices_present) {
                 std::size_t index_bytes = 0U;
