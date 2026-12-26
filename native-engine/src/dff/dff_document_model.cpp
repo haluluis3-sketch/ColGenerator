@@ -69,6 +69,63 @@ const Chunk* unique_child(const Chunk& parent, std::uint32_t type, bool& duplica
     return found;
 }
 
+std::uint32_t rw_version(std::uint32_t library_id) noexcept {
+    if ((library_id & 0xFFFF0000U) != 0U) {
+        return ((library_id >> 14U) & 0x3FF00U) |
+               ((library_id >> 16U) & 0x3FU) | 0x30000U;
+    }
+    return library_id << 8U;
+}
+
+bool read_frame_attachment(const Chunk& structure, std::span<const std::uint8_t> bytes,
+                           std::uint32_t& frame_index) {
+    Reader r{bytes};
+    return structure.type == kStruct && structure.length == 4U &&
+           payload(structure, bytes, r) && r.u32(frame_index) && r.pos == r.end;
+}
+
+bool validate_light_chunk(const Chunk& light, std::span<const std::uint8_t> bytes) {
+    if (light.type != kLight) return false;
+    bool duplicate = false;
+    const Chunk* structure = unique_child(light, kStruct, duplicate);
+    if (duplicate || structure == nullptr || structure->length != 24U) return false;
+    duplicate = false;
+    const Chunk* extension = unique_child(light, kExtension, duplicate);
+    if (duplicate || extension == nullptr) return false;
+    for (const Chunk& child : light.children) {
+        if (child.type != kStruct && child.type != kExtension) return false;
+    }
+
+    Reader r{bytes};
+    if (!payload(*structure, bytes, r)) return false;
+    float radius = 0.0F, red = 0.0F, green = 0.0F, blue = 0.0F, minus_cos_angle = 0.0F;
+    std::uint32_t type_flags = 0;
+    return r.f32(radius) && r.f32(red) && r.f32(green) && r.f32(blue) &&
+           r.f32(minus_cos_angle) && r.u32(type_flags) && r.pos == r.end;
+}
+
+bool validate_camera_chunk(const Chunk& camera, std::span<const std::uint8_t> bytes) {
+    if (camera.type != kCamera) return false;
+    bool duplicate = false;
+    const Chunk* structure = unique_child(camera, kStruct, duplicate);
+    if (duplicate || structure == nullptr || structure->length != 32U) return false;
+    duplicate = false;
+    const Chunk* extension = unique_child(camera, kExtension, duplicate);
+    if (duplicate || extension == nullptr) return false;
+    for (const Chunk& child : camera.children) {
+        if (child.type != kStruct && child.type != kExtension) return false;
+    }
+
+    Reader r{bytes};
+    if (!payload(*structure, bytes, r)) return false;
+    for (unsigned i = 0; i < 7U; ++i) {
+        float value = 0.0F;
+        if (!r.f32(value)) return false;
+    }
+    std::uint32_t projection = 0;
+    return r.u32(projection) && r.pos == r.end && (projection == 1U || projection == 2U);
+}
+
 DocumentResult fail(DocumentError error, std::size_t offset, const char* message) {
     DocumentResult result;
     result.error = error;
@@ -251,40 +308,124 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
                     "Document root is not a CLUMP chunk.");
     }
     if (document_limits.max_frames == 0U || document_limits.max_geometries == 0U ||
-        document_limits.max_atomics == 0U || document_limits.max_materials_per_geometry == 0U) {
+        document_limits.max_atomics == 0U || document_limits.max_lights == 0U ||
+        document_limits.max_cameras == 0U || document_limits.max_materials_per_geometry == 0U) {
         return fail(DocumentError::InvalidClumpStruct, clump_chunk.header_offset,
                     "DFF document limits must be non-zero.");
     }
 
-    bool duplicate = false;
-    const Chunk* clump_struct = unique_child(clump_chunk, kStruct, duplicate);
-    if (duplicate || clump_struct == nullptr) {
+    if (document_limits.max_lights == 0U || document_limits.max_cameras == 0U) {
         return fail(DocumentError::InvalidClumpStruct, clump_chunk.header_offset,
-                    "CLUMP must contain exactly one STRUCT chunk.");
+                    "DFF light and camera limits must be non-zero.");
     }
+
+    const std::vector<Chunk>& root_children = clump_chunk.children;
+    if (root_children.empty() || root_children.front().type != kStruct) {
+        return fail(DocumentError::InvalidClumpStruct, clump_chunk.header_offset,
+                    "CLUMP must begin with its primary STRUCT chunk.");
+    }
+    const Chunk* clump_struct = &root_children.front();
     Reader clump_reader{bytes};
     std::uint32_t atomic_count = 0, light_count = 0, camera_count = 0;
+    const bool has_light_camera_counts = rw_version(clump_struct->library_id) > 0x33000U;
     if (!payload(*clump_struct, bytes, clump_reader) ||
-        !clump_reader.u32(atomic_count) || !clump_reader.u32(light_count) ||
-        !clump_reader.u32(camera_count) || clump_reader.pos != clump_reader.end ||
-        atomic_count > document_limits.max_atomics) {
+        !clump_reader.u32(atomic_count) ||
+        (has_light_camera_counts &&
+         (!clump_reader.u32(light_count) || !clump_reader.u32(camera_count))) ||
+        clump_reader.pos != clump_reader.end ||
+        atomic_count > document_limits.max_atomics ||
+        light_count > document_limits.max_lights ||
+        camera_count > document_limits.max_cameras) {
         return fail(DocumentError::InvalidClumpStruct, clump_struct->header_offset,
-                    "CLUMP STRUCT is truncated, has trailing bytes, or exceeds limits.");
+                    "CLUMP STRUCT fields are truncated, have trailing bytes, or exceed limits.");
     }
-    (void)light_count;
-    (void)camera_count;
 
-    duplicate = false;
-    const Chunk* frame_list = unique_child(clump_chunk, kFrameList, duplicate);
-    if (duplicate) return fail(DocumentError::DuplicateFrameList, clump_chunk.header_offset,
-                               "CLUMP contains multiple FRAMELIST chunks.");
-    if (frame_list == nullptr) return fail(DocumentError::MissingFrameList, clump_chunk.header_offset,
-                                            "CLUMP has no FRAMELIST chunk.");
-    const Chunk* geometry_list = unique_child(clump_chunk, kGeometryList, duplicate);
-    if (duplicate) return fail(DocumentError::DuplicateGeometryList, clump_chunk.header_offset,
-                               "CLUMP contains multiple GEOMETRYLIST chunks.");
-    if (geometry_list == nullptr) return fail(DocumentError::MissingGeometryList, clump_chunk.header_offset,
-                                               "CLUMP has no GEOMETRYLIST chunk.");
+    // RenderWare serializes each clump-owned object in sequence. Atomics are
+    // direct ATOMIC chunks. Every light/camera is a STRUCT(frame index) followed
+    // by its LIGHT/CAMERA object chunk; those attachment STRUCT chunks are not
+    // additional clump headers.
+    std::size_t root_cursor = 1U;
+    if (root_cursor >= root_children.size() || root_children[root_cursor].type != kFrameList) {
+        return fail(DocumentError::MissingFrameList, clump_chunk.header_offset,
+                    "CLUMP has no FRAMELIST immediately after its primary STRUCT.");
+    }
+    const Chunk* frame_list = &root_children[root_cursor++];
+    if (root_cursor >= root_children.size() || root_children[root_cursor].type != kGeometryList) {
+        return fail(DocumentError::MissingGeometryList, clump_chunk.header_offset,
+                    "CLUMP has no GEOMETRYLIST after FRAMELIST.");
+    }
+    const Chunk* geometry_list = &root_children[root_cursor++];
+
+    std::vector<const Chunk*> atomic_chunks;
+    atomic_chunks.reserve(atomic_count);
+    for (std::uint32_t i = 0; i < atomic_count; ++i) {
+        if (root_cursor >= root_children.size() || root_children[root_cursor].type != kAtomic) {
+            return fail(DocumentError::AtomicCountMismatch,
+                        root_cursor < root_children.size() ? root_children[root_cursor].header_offset :
+                                                             clump_chunk.end_offset,
+                        "CLUMP atomic count does not match the ordered ATOMIC chunks.");
+        }
+        atomic_chunks.push_back(&root_children[root_cursor++]);
+    }
+
+    std::vector<std::pair<std::uint32_t, std::size_t>> light_frame_refs;
+    light_frame_refs.reserve(light_count);
+    for (std::uint32_t i = 0; i < light_count; ++i) {
+        if (root_cursor >= root_children.size()) {
+            return fail(DocumentError::InvalidClumpObjectSequence, clump_chunk.end_offset,
+                        "CLUMP is missing a light frame-reference STRUCT.");
+        }
+        const Chunk& frame_ref = root_children[root_cursor++];
+        std::uint32_t frame_index = 0;
+        if (!read_frame_attachment(frame_ref, bytes, frame_index)) {
+            return fail(DocumentError::InvalidClumpObjectSequence, frame_ref.header_offset,
+                        "Each CLUMP light must begin with a 4-byte STRUCT frame reference.");
+        }
+        if (root_cursor >= root_children.size() ||
+            !validate_light_chunk(root_children[root_cursor], bytes)) {
+            return fail(DocumentError::InvalidLight,
+                        root_cursor < root_children.size() ? root_children[root_cursor].header_offset :
+                                                             clump_chunk.end_offset,
+                        "CLUMP light is missing or its LIGHT STRUCT/EXTENSION is invalid.");
+        }
+        ++root_cursor;
+        light_frame_refs.emplace_back(frame_index, frame_ref.header_offset);
+    }
+
+    std::vector<std::pair<std::uint32_t, std::size_t>> camera_frame_refs;
+    camera_frame_refs.reserve(camera_count);
+    for (std::uint32_t i = 0; i < camera_count; ++i) {
+        if (root_cursor >= root_children.size()) {
+            return fail(DocumentError::InvalidClumpObjectSequence, clump_chunk.end_offset,
+                        "CLUMP is missing a camera frame-reference STRUCT.");
+        }
+        const Chunk& frame_ref = root_children[root_cursor++];
+        std::uint32_t frame_index = 0;
+        if (!read_frame_attachment(frame_ref, bytes, frame_index)) {
+            return fail(DocumentError::InvalidClumpObjectSequence, frame_ref.header_offset,
+                        "Each CLUMP camera must begin with a 4-byte STRUCT frame reference.");
+        }
+        if (root_cursor >= root_children.size() ||
+            !validate_camera_chunk(root_children[root_cursor], bytes)) {
+            return fail(DocumentError::InvalidCamera,
+                        root_cursor < root_children.size() ? root_children[root_cursor].header_offset :
+                                                             clump_chunk.end_offset,
+                        "CLUMP camera is missing or its CAMERA STRUCT/EXTENSION is invalid.");
+        }
+        ++root_cursor;
+        camera_frame_refs.emplace_back(frame_index, frame_ref.header_offset);
+    }
+
+    // A clump-level EXTENSION is the only trailing child accepted after its
+    // atomics, lights and cameras. Unknown direct children must not be skipped.
+    if (root_cursor < root_children.size()) {
+        if (root_cursor + 1U != root_children.size() ||
+            root_children[root_cursor].type != kExtension) {
+            return fail(DocumentError::InvalidClumpObjectSequence,
+                        root_children[root_cursor].header_offset,
+                        "Unexpected CLUMP child after its declared ATOMIC/LIGHT/CAMERA objects.");
+        }
+    }
 
     DocumentResult result;
     Reader frame_reader{bytes};
@@ -315,6 +456,21 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         if (!frame_reader.i32(frame.parent_index) || !frame_reader.u32(frame.flags))
             return fail(DocumentError::InvalidFrameList, frame_reader.pos, "Frame parent/flags are truncated.");
         result.document.frames.push_back(frame);
+    }
+
+    for (const auto& [frame_index, offset] : light_frame_refs) {
+        if (frame_index >= result.document.frames.size()) {
+            return fail(DocumentError::ClumpObjectFrameOutOfRange, offset,
+                        "CLUMP LIGHT frame reference is outside FRAMELIST.");
+        }
+        result.document.light_frame_indices.push_back(frame_index);
+    }
+    for (const auto& [frame_index, offset] : camera_frame_refs) {
+        if (frame_index >= result.document.frames.size()) {
+            return fail(DocumentError::ClumpObjectFrameOutOfRange, offset,
+                        "CLUMP CAMERA frame reference is outside FRAMELIST.");
+        }
+        result.document.camera_frame_indices.push_back(frame_index);
     }
 
     std::size_t bad_frame = 0;
@@ -371,14 +527,6 @@ DocumentResult decode_dff_document(const Chunk& clump_chunk,
         result.document.geometries.push_back(std::move(geometry));
     }
 
-    std::vector<const Chunk*> atomic_chunks;
-    for (const Chunk& child : clump_chunk.children) {
-        if (child.type == kAtomic) atomic_chunks.push_back(&child);
-    }
-    if (atomic_chunks.size() != atomic_count) {
-        return fail(DocumentError::AtomicCountMismatch, clump_struct->header_offset,
-                    "CLUMP atomic count does not match its ATOMIC children.");
-    }
     result.document.atomics.reserve(atomic_chunks.size());
     for (const Chunk* atomic_chunk : atomic_chunks) {
         bool atomic_struct_duplicate = false;
@@ -426,6 +574,10 @@ const char* to_string(DocumentError error) noexcept {
         case DocumentError::InvalidAtomic: return "InvalidAtomic";
         case DocumentError::AtomicFrameOutOfRange: return "AtomicFrameOutOfRange";
         case DocumentError::AtomicGeometryOutOfRange: return "AtomicGeometryOutOfRange";
+        case DocumentError::InvalidClumpObjectSequence: return "InvalidClumpObjectSequence";
+        case DocumentError::ClumpObjectFrameOutOfRange: return "ClumpObjectFrameOutOfRange";
+        case DocumentError::InvalidLight: return "InvalidLight";
+        case DocumentError::InvalidCamera: return "InvalidCamera";
     }
     return "Unknown";
 }
