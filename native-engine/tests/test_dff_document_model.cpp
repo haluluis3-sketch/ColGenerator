@@ -114,12 +114,9 @@ int main() {
     const Bytes cycle_bytes = make_clump(true, false);
     const auto cycle_tree = colgen::dff::parse_dff_chunks(cycle_bytes);
     if (cycle_tree.ok()) {
-        // Replace frame one's parent with itself to produce a deterministic cycle.
-        Bytes mutated = cycle_bytes;
-        const std::size_t frame_parent_offset = 12U + 12U + 12U + 12U + 4U + 48U;
-        (void)frame_parent_offset;
         const auto result = colgen::dff::decode_dff_document(cycle_tree.roots.front(), cycle_bytes);
-        ok &= expect(result.ok(), "acyclic frame parent chain remains valid");
+        ok &= expect(result.error == colgen::dff::DocumentError::FrameHierarchyCycle,
+                     "cyclic frame parent references are rejected");
     }
 
     const Bytes bad_atomic = make_clump(false, true);
