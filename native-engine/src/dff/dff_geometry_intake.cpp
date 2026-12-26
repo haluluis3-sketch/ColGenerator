@@ -23,6 +23,7 @@ constexpr std::size_t kMaxSourceBinMeshIndices = 12'000'000U;
 constexpr std::size_t kMaxSourceBinMeshSplits = 1'000'000U;
 constexpr std::size_t kMaxSourceMaterialDefinitions = 1'000'000U;
 constexpr std::size_t kMaxSourceMaterialSlots = 2'000'000U;
+constexpr std::size_t kMaxSourcePlugins = 1'000'000U;
 
 std::uint32_t normalized_rw_version(std::uint32_t library_id) noexcept {
     if ((library_id & 0xFFFF0000U) != 0U) {
@@ -60,6 +61,46 @@ const Chunk* find_unique_child(const Chunk& parent, std::uint32_t type) {
 
 bool range_fits(std::size_t first, std::size_t count, std::size_t size) noexcept {
     return first <= size && count <= size - first;
+}
+
+SourcePluginDecodeState source_plugin_decode_state(std::uint32_t plugin_id) noexcept {
+    if (plugin_id == 0x50eU) return SourcePluginDecodeState::Decoded; // BinMesh
+    if (plugin_id == 0x510U || plugin_id == kSkinPlugin) {
+        return SourcePluginDecodeState::RecognizedUnsupported;
+    }
+    return SourcePluginDecodeState::Opaque;
+}
+
+bool verify_source_plugin_inventory(const std::vector<const Chunk*>& geometry_chunks,
+                                    std::span<const std::uint8_t> bytes,
+                                    const CanonicalGeometry& canonical) {
+    if (geometry_chunks.size() != canonical.geometries.size()) return false;
+    std::size_t cursor = 0U;
+    for (std::size_t geometry_index = 0; geometry_index < geometry_chunks.size(); ++geometry_index) {
+        const GeometryRef& geometry = canonical.geometries[geometry_index];
+        if (geometry.first_source_plugin != cursor) return false;
+        const Chunk& source_geometry = *geometry_chunks[geometry_index];
+        for (const Chunk& extension : source_geometry.children) {
+            if (extension.type != kExtension) continue;
+            for (const Chunk& plugin : extension.children) {
+                if (cursor >= canonical.source_plugins.size() ||
+                    plugin.payload_offset > bytes.size() ||
+                    plugin.length > bytes.size() - plugin.payload_offset) return false;
+                const SourcePluginRef& projected = canonical.source_plugins[cursor];
+                const std::string digest = geometry::compute_sha256_hex(
+                    bytes.data() + plugin.payload_offset, plugin.length);
+                if (projected.geometry_index != geometry_index ||
+                    projected.plugin_id != plugin.type ||
+                    projected.source_chunk_offset != plugin.header_offset ||
+                    projected.payload_size != plugin.length ||
+                    projected.decode_state != source_plugin_decode_state(plugin.type) ||
+                    projected.payload_sha256 != digest) return false;
+                ++cursor;
+            }
+        }
+        if (geometry.source_plugin_count != cursor - geometry.first_source_plugin) return false;
+    }
+    return cursor == canonical.source_plugins.size();
 }
 
 SourceTriangleRef source_triangle(std::uint32_t geometry_index,
@@ -490,6 +531,29 @@ DffGeometryIntakeResult intake_dff_geometry(
         identity.source_chunk_offset = static_cast<std::uint32_t>(
             std::min<std::size_t>(geometry_chunks[geometry_index]->header_offset,
                                   std::numeric_limits<std::uint32_t>::max()));
+        identity.first_source_plugin = static_cast<std::uint32_t>(canonical.source_plugins.size());
+        for (const Chunk& extension : geometry_chunks[geometry_index]->children) {
+            if (extension.type != kExtension) continue;
+            for (const Chunk& plugin : extension.children) {
+                if (canonical.source_plugins.size() >= kMaxSourcePlugins ||
+                    canonical.source_plugins.size() >= std::numeric_limits<std::uint32_t>::max() ||
+                    plugin.payload_offset > bytes.size() ||
+                    plugin.length > bytes.size() - plugin.payload_offset) {
+                    return fail("Geometry source plugin inventory exceeds limits or references an invalid payload range.");
+                }
+                SourcePluginRef plugin_ref{};
+                plugin_ref.geometry_index = static_cast<std::uint32_t>(geometry_index);
+                plugin_ref.plugin_id = plugin.type;
+                plugin_ref.source_chunk_offset = plugin.header_offset;
+                plugin_ref.payload_size = plugin.length;
+                plugin_ref.decode_state = source_plugin_decode_state(plugin.type);
+                plugin_ref.payload_sha256 = geometry::compute_sha256_hex(
+                    bytes.data() + plugin.payload_offset, plugin.length);
+                canonical.source_plugins.push_back(std::move(plugin_ref));
+            }
+        }
+        identity.source_plugin_count = static_cast<std::uint32_t>(
+            canonical.source_plugins.size() - identity.first_source_plugin);
         identity.renderware_flags = data.flags;
         identity.first_uv_set = static_cast<std::uint32_t>(canonical.uv_sets.size());
         identity.first_color_byte = static_cast<std::uint32_t>(canonical.vertex_colors_rgba.size());
@@ -679,6 +743,9 @@ DffGeometryIntakeResult intake_dff_geometry(
 
     if (!verify_projection(decoded.document, canonical)) {
         return fail("DFF intake projection parity check failed: SourceGeometry differs from decoded source data.");
+    }
+    if (!verify_source_plugin_inventory(geometry_chunks, bytes, canonical)) {
+        return fail("DFF intake source-metadata parity check failed: Geometry plugin IDs, offsets, payload sizes, decode states, or payload SHA-256 digests differ from the source chunk tree.");
     }
 
     const std::uint32_t geometry_count =
