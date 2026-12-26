@@ -220,9 +220,9 @@ def compare_dff(cpp: dict[str, Any], reference: Dff, diff: Differential) -> None
             *ref_frame.position,
         ]
         cpp_transform = [
-            transform[0], transform[1], transform[2],
-            transform[4], transform[5], transform[6],
-            transform[8], transform[9], transform[10],
+            transform[0], transform[4], transform[8],
+            transform[1], transform[5], transform[9],
+            transform[2], transform[6], transform[10],
             transform[12], transform[13], transform[14],
         ]
         diff.numbers("DIFF_DFF_TRANSFORM", base + ".local_transform",
