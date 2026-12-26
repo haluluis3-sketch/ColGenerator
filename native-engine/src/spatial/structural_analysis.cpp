@@ -30,6 +30,7 @@ struct EdgeKey {
 struct EdgeUse {
     std::uint32_t count = 0;
     std::set<std::uint32_t> component_ids;
+    std::vector<std::uint32_t> triangle_indices;
 };
 
 struct Vec2 {
@@ -48,6 +49,7 @@ struct BoundaryLoop {
     std::vector<std::uint32_t> indices;
     std::vector<Vec3d> points;
     std::vector<std::uint32_t> component_ids;
+    std::vector<std::uint32_t> surface_component_ids;
     std::vector<Vec2> polygon;
     Aabb3d bounds{};
     PlaneFrame frame{};
@@ -358,11 +360,13 @@ bool valid_config(const StructuralAnalysisConfig& config) noexcept {
 bool build_boundary_loop(const std::vector<std::uint32_t>& ordered_indices,
                          const CanonicalGeometry& geometry,
                          const std::set<std::uint32_t>& component_ids,
+                         const std::set<std::uint32_t>& surface_component_ids,
                          double planarity_tolerance,
                          BoundaryLoop& loop) {
     if (ordered_indices.size() < 3u) return false;
     loop.indices = ordered_indices;
     loop.component_ids.assign(component_ids.begin(), component_ids.end());
+    loop.surface_component_ids.assign(surface_component_ids.begin(), surface_component_ids.end());
     loop.points.reserve(ordered_indices.size());
 
     for (const auto index : ordered_indices) {
@@ -428,6 +432,17 @@ bool loop_is_nested_inside(const BoundaryLoop& child,
                            const BoundaryLoop& parent,
                            double tolerance) noexcept {
     if (&child == &parent || parent.area <= child.area + kGeometryEpsilon) return false;
+    // Nested contours on disconnected mesh islands do not prove a physical aperture.
+    bool shares_surface_component = false;
+    for (const auto id : child.surface_component_ids) {
+        if (std::find(parent.surface_component_ids.begin(),
+                      parent.surface_component_ids.end(), id) !=
+            parent.surface_component_ids.end()) {
+            shares_surface_component = true;
+            break;
+        }
+    }
+    if (!shares_surface_component) return false;
     if (std::fabs(dot(child.frame.normal, parent.frame.normal)) < 0.995) return false;
     if (std::fabs(signed_plane_distance(parent.frame, child.centroid)) > tolerance) return false;
     for (const auto& point : child.points) {
@@ -674,11 +689,40 @@ StructuralAnalysisResult analyze_structural_geometry(
             auto& use = edge_map[key];
             ++use.count;
             use.component_ids.insert(component_id);
+            use.triangle_indices.push_back(static_cast<std::uint32_t>(triangle_index));
         }
+    }
+
+    // Derive edge-connected triangle components independently of Atomic IDs.
+    std::vector<std::uint32_t> triangle_parent(geometry.triangles.size());
+    for (std::size_t i = 0; i < triangle_parent.size(); ++i)
+        triangle_parent[i] = static_cast<std::uint32_t>(i);
+    const auto triangle_root = [&triangle_parent](std::uint32_t index) {
+        while (triangle_parent[index] != index) {
+            triangle_parent[index] = triangle_parent[triangle_parent[index]];
+            index = triangle_parent[index];
+        }
+        return index;
+    };
+    for (const auto& entry : edge_map) {
+        const auto& incident = entry.second.triangle_indices;
+        if (incident.size() < 2u) continue;
+        const std::uint32_t first = triangle_root(incident.front());
+        for (std::size_t i = 1; i < incident.size(); ++i) {
+            const std::uint32_t other = triangle_root(incident[i]);
+            if (first != other) triangle_parent[other] = first;
+        }
+    }
+    std::map<std::uint32_t, std::uint32_t> stable_surface_ids;
+    for (std::size_t i = 0; i < triangle_parent.size(); ++i) {
+        const std::uint32_t root = triangle_root(static_cast<std::uint32_t>(i));
+        if (stable_surface_ids.find(root) == stable_surface_ids.end())
+            stable_surface_ids.emplace(root, static_cast<std::uint32_t>(stable_surface_ids.size()));
     }
 
     std::map<std::uint32_t, std::set<std::uint32_t>> adjacency;
     std::map<EdgeKey, std::set<std::uint32_t>> boundary_edge_components;
+    std::map<EdgeKey, std::set<std::uint32_t>> boundary_edge_surface_components;
     std::uint32_t total_boundary_edges = 0u;
     std::uint32_t non_manifold_edges = 0u;
     for (const auto& entry : edge_map) {
@@ -686,6 +730,11 @@ StructuralAnalysisResult analyze_structural_geometry(
             adjacency[entry.first.a].insert(entry.first.b);
             adjacency[entry.first.b].insert(entry.first.a);
             boundary_edge_components.emplace(entry.first, entry.second.component_ids);
+            if (!entry.second.triangle_indices.empty()) {
+                const auto root = triangle_root(entry.second.triangle_indices.front());
+                boundary_edge_surface_components.emplace(
+                    entry.first, std::set<std::uint32_t>{stable_surface_ids.at(root)});
+            }
             ++total_boundary_edges;
         } else if (entry.second.count > 2u) {
             ++non_manifold_edges;
@@ -715,6 +764,7 @@ StructuralAnalysisResult analyze_structural_geometry(
 
         bool is_cycle = nodes.size() >= 3u;
         std::set<std::uint32_t> component_ids;
+        std::set<std::uint32_t> surface_component_ids;
         for (const auto node : nodes) {
             const auto& neighbors = adjacency[node];
             if (neighbors.size() != 2u) is_cycle = false;
@@ -723,6 +773,11 @@ StructuralAnalysisResult analyze_structural_geometry(
                 const auto edge = boundary_edge_components.find(key);
                 if (edge != boundary_edge_components.end()) {
                     component_ids.insert(edge->second.begin(), edge->second.end());
+                }
+                const auto surface_edge = boundary_edge_surface_components.find(key);
+                if (surface_edge != boundary_edge_surface_components.end()) {
+                    surface_component_ids.insert(
+                        surface_edge->second.begin(), surface_edge->second.end());
                 }
             }
         }
@@ -752,6 +807,7 @@ StructuralAnalysisResult analyze_structural_geometry(
 
         BoundaryLoop loop{};
         if (!build_boundary_loop(ordered, geometry, component_ids,
+                                 surface_component_ids,
                                  config.loop_planarity_tolerance, loop)) {
             ++non_cycle_boundary_components;
             continue;
@@ -1114,7 +1170,8 @@ NegativeSpaceValidationResult validate_collision_against_negative_space(
         for (const auto& violation : result.violations) {
             add_error(result.diagnostics, "ERR_NEG_SPACE_BLOCKED",
                 violation.reason + " (" + violation.feature_id + ", " +
-                violation.blocking_primitive_type + ")",
+                violation.blocking_primitive_type + ", index=" +
+                std::to_string(violation.blocking_primitive_index) + ")",
                 ErrorSeverity::Error,
                 "Replace or split the blocking primitive so the protected aperture remains clear");
         }
