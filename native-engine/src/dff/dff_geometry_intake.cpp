@@ -128,31 +128,33 @@ bool source_topologies_match(const std::vector<MeshTriangle>& struct_triangles,
         struct_bindings.size() != struct_triangles.size() ||
         bin_mesh_bindings.size() != bin_mesh_triangles.size()) return false;
 
-    using FaceKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
+    // STRUCT triangle material words are legacy per-face metadata; BinMesh
+    // owns the material-split assignment when present. Compare geometric face
+    // identity only, and retain the independent material mappings separately.
+    using FaceKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>;
     std::vector<FaceKey> struct_faces;
     std::vector<FaceKey> bin_mesh_faces;
     struct_faces.reserve(struct_triangles.size());
     bin_mesh_faces.reserve(bin_mesh_triangles.size());
 
-    const auto make_face_key = [](const MeshTriangle& triangle,
-                                  const MaterialBinding& binding) -> FaceKey {
+    const auto make_face_key = [](const MeshTriangle& triangle) -> FaceKey {
         std::array<std::uint32_t, 3> vertices{
             triangle.indices[0], triangle.indices[1], triangle.indices[2]
         };
         std::sort(vertices.begin(), vertices.end());
-        return FaceKey{vertices[0], vertices[1], vertices[2], binding.material_definition};
+        return FaceKey{vertices[0], vertices[1], vertices[2]};
     };
     for (std::size_t i = 0; i < struct_triangles.size(); ++i) {
         const auto& triangle = struct_triangles[i];
         const auto& binding = struct_bindings[i];
         if (binding.material_slot != triangle.material_index) return false;
-        struct_faces.push_back(make_face_key(triangle, binding));
+        struct_faces.push_back(make_face_key(triangle));
     }
     for (std::size_t i = 0; i < bin_mesh_triangles.size(); ++i) {
         const auto& triangle = bin_mesh_triangles[i];
         const auto& binding = bin_mesh_bindings[i];
         if (binding.material_slot != triangle.material_index) return false;
-        bin_mesh_faces.push_back(make_face_key(triangle, binding));
+        bin_mesh_faces.push_back(make_face_key(triangle));
     }
     std::sort(struct_faces.begin(), struct_faces.end());
     std::sort(bin_mesh_faces.begin(), bin_mesh_faces.end());
@@ -711,7 +713,7 @@ DffGeometryIntakeResult intake_dff_geometry(
                                      geometry.struct_triangle_material_bindings,
                                      data.bin_mesh_triangles,
                                      geometry.bin_mesh_triangle_material_bindings)) {
-            return fail("DFF STRUCT/BinMesh topology parity failed: undirected face identities or resolved material definitions differ.");
+            return fail("DFF STRUCT/BinMesh topology parity failed: undirected face identities or triangle multiplicities differ.");
         }
 
         if (geometry.bin_mesh_split_material_bindings.size() != data.bin_mesh_splits.size()) {
