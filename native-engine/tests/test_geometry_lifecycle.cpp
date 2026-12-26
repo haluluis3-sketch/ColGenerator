@@ -161,6 +161,10 @@ void test_fingerprint_covers_geometry_and_metadata_arrays() {
     b = fixture();
     b.material_slot_to_definition = {0U, 0U};
     assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
+
+    b = fixture();
+    b.triangle_material_local_definitions = {4U};
+    assert(geometry::compute_geometry_fingerprint(a) != geometry::compute_geometry_fingerprint(b));
 }
 
 void test_operation_history_and_processing_state_are_deterministic() {
