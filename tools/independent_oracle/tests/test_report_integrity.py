@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Regression tests for independent-oracle report integrity and release gating."""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+ORACLE = ROOT / "tools" / "independent_oracle"
+
+# The comparison module's pure helpers do not need rwfury installed.
+rwfury = types.ModuleType("rwfury")
+rwfury.Col = object
+rwfury.Dff = object
+parts = types.ModuleType("rwfury.dff_parts")
+mesh_export = types.ModuleType("rwfury.dff_parts.mesh_export")
+mesh_export.expand_bin_mesh_indices = lambda indices, flags: indices
+sys.modules.setdefault("rwfury", rwfury)
+sys.modules.setdefault("rwfury.dff_parts", parts)
+sys.modules.setdefault("rwfury.dff_parts.mesh_export", mesh_export)
+
+def load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+compare = load_module("colgen_rwfury_compare_test", ORACLE / "rwfury_compare.py")
+merge = load_module("colgen_merge_verification_test", ORACLE / "merge_verification_reports.py")
+
+
+class FloatComparisonTests(unittest.TestCase):
+    def test_none_is_not_an_alias_for_nonfinite(self):
+        self.assertTrue(compare.float_equal(None, None, 1e-6))
+        self.assertFalse(compare.float_equal(None, float("nan"), 1e-6))
+        self.assertFalse(compare.float_equal(None, float("inf"), 1e-6))
+
+    def test_nan_and_infinity_semantics_are_explicit(self):
+        self.assertTrue(compare.float_equal(float("nan"), float("nan"), 1e-6))
+        self.assertTrue(compare.float_equal(float("inf"), float("inf"), 1e-6))
+        self.assertFalse(compare.float_equal(float("inf"), float("-inf"), 1e-6))
+
+    def test_numeric_comparison_retains_every_mismatch(self):
+        diff = compare.Differential()
+        diff.numbers("DIFF", "$.values", [1.0, 2.0, 3.0], [9.0, 8.0, 3.0], "values differ", 1e-6)
+        self.assertEqual(2, len(diff.differences))
+        self.assertEqual(["$.values[0]", "$.values[1]"], [item["path"] for item in diff.differences])
+
+
+class ReleaseGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.host_path = self.root / "host.json"
+        self.android_path = self.root / "android.json"
+        self.output_path = self.root / "merged.json"
+        base = {
+            "schema": "colgen.verification.v1",
+            "fixture": {"sha256": "a" * 64, "byte_size": 4},
+            "engine": {"commit": "deadbeef"},
+            "stages": {
+                "dff_intake": {"status": "PASS"},
+                "col3_generation": {"status": "PASS"},
+                "col3_readback": {"status": "PASS"},
+                "independent_dff": {"status": "PASS"},
+                "independent_col3": {"status": "PASS"},
+            },
+            "differences": [],
+        }
+        android = {
+            **base,
+            "stages": {
+                "android_runtime": {"status": "PASS"},
+                "android_dff_parity": {"status": "PASS"},
+            },
+        }
+        self.write_reports(base, android)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_reports(self, host, android):
+        self.host_path.write_text(json.dumps(host), encoding="utf-8")
+        self.android_path.write_text(json.dumps(android), encoding="utf-8")
+
+    def run_merge(self):
+        argv = [
+            "merge_verification_reports.py",
+            "--host", str(self.host_path),
+            "--android", str(self.android_path),
+            "--output", str(self.output_path),
+        ]
+        with patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+            return merge.main()
+
+    def test_real_col_fixture_is_not_a_required_stage(self):
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("PASS", result["release_gate"]["status"])
+        self.assertNotIn("independent_real_col_fixture", merge.REQUIRED_STAGES)
+
+    def test_missing_android_dff_parity_is_blocked(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["stages"].pop("android_dff_parity")
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
+    def test_unknown_stage_status_fails(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        host["stages"]["dff_intake"]["status"] = "MAYBE"
+        self.write_reports(host, json.loads(self.android_path.read_text()))
+        self.assertEqual(1, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("FAIL", result["release_gate"]["status"])
+        self.assertTrue(any(x["code"] == "DIFF_INVALID_STAGE_STATUS" for x in result["differences"]))
+
+    def test_missing_fixture_is_allowed_only_when_intake_not_passed(self):
+        host = json.loads(self.host_path.read_text(encoding="utf-8"))
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        host["fixture"]["sha256"] = ""
+        android["fixture"]["sha256"] = ""
+        host["stages"]["dff_intake"]["status"] = "BLOCKED"
+        android["stages"]["dff_intake"] = {"status": "BLOCKED"}
+        self.write_reports(host, android)
+        self.assertEqual(0, self.run_merge())
+        result = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual("BLOCKED", result["release_gate"]["status"])
+
+    def test_unknown_schema_is_rejected(self):
+        android = json.loads(self.android_path.read_text(encoding="utf-8"))
+        android["schema"] = "colgen.verification.v999"
+        self.write_reports(json.loads(self.host_path.read_text()), android)
+        with self.assertRaises(SystemExit):
+            self.run_merge()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -47,8 +47,12 @@ def main() -> int:
             raise SystemExit(f"{label} report is missing fixture or engine identity")
         if not isinstance(report.get("stages"), dict) or not isinstance(report.get("differences"), list):
             raise SystemExit(f"{label} report has invalid stages or differences")
-        if not isinstance(report["fixture"].get("sha256"), str) or not report["fixture"]["sha256"]:
-            raise SystemExit(f"{label} report is missing fixture SHA-256")
+        fixture_sha = report["fixture"].get("sha256")
+        if not isinstance(fixture_sha, str):
+            raise SystemExit(f"{label} report has an invalid fixture SHA-256 field")
+        intake = report["stages"].get("dff_intake", {})
+        if intake.get("status") == "PASS" and not fixture_sha:
+            raise SystemExit(f"{label} report claims DFF intake PASS without fixture identity")
         if not isinstance(report["engine"].get("commit"), str) or not report["engine"]["commit"]:
             raise SystemExit(f"{label} report is missing engine commit identity")
 

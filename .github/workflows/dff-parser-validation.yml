@@ -94,6 +94,9 @@ jobs:
       - name: Validate independent oracle Python syntax
         run: python -m py_compile tools/independent_oracle/rwfury_compare.py tools/independent_oracle/verify_real_col_fixture.py tools/independent_oracle/write_blocked_android_report.py tools/independent_oracle/merge_verification_reports.py
 
+      - name: Run independent oracle report integrity tests
+        run: python -m unittest discover -s tools/independent_oracle/tests -p 'test_*.py' -v
+
       - name: Validate canonical DFF and COL3 JSON
         if: ${{ inputs.real_dff_fixture_url != '' }}
         run: |
